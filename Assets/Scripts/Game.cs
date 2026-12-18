@@ -55,7 +55,6 @@ public class Game : MonoBehaviour
     readonly Vector2[] shVel = new Vector2[2];
     readonly int[] shState = new int[2];
     readonly float[] shT = new float[2];
-    readonly float[] shPhase = new float[] { 1.3f, 4.2f };
     bool nearLamp;
     readonly List<Transform> bits = new List<Transform>();
     readonly List<Vector3> bitVel = new List<Vector3>();
@@ -71,11 +70,13 @@ public class Game : MonoBehaviour
     float hintTimer;
     float shake, hitFlash, camX;
     float lightningT = 7f, flashA;
-    bool jumpQueued;
     float hudHintT, winAnimT;
     bool wonShown, fullscreen;
     bool shadowWasActive;
     int shadowFrame;
+    float coyoteT, jumpBufferT;
+    bool jumpHeld;
+    bool wasAirborne;
     SpriteRenderer lhGlow;
 
     Font uiFont;
@@ -730,6 +731,9 @@ public class Game : MonoBehaviour
         winAnimT = 0f;
         wonShown = false;
         shadowWasActive = false;
+        coyoteT = jumpBufferT = 0f;
+        jumpHeld = false;
+        wasAirborne = false;
         checkpoint = new Vector2(230f, H - 430f);
         trail.Clear();
         foreach (var l in lamps)
@@ -799,7 +803,8 @@ public class Game : MonoBehaviour
         {
             if (Input.GetKeyDown(KeyCode.P) || Input.GetKeyDown(KeyCode.Escape)) TogglePause();
             if (Input.GetKeyDown(KeyCode.R)) ResetGame();
-            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) jumpQueued = true;
+            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) jumpBufferT = 0.12f;
+            jumpHeld = Input.GetKey(KeyCode.Space) || Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow);
         }
 
         ApplyViewport();
@@ -876,18 +881,26 @@ public class Game : MonoBehaviour
 
         pos.x = Mathf.Clamp(pos.x, 20f, WORLD - 60f);
 
-        if (jumpQueued && onGround)
+        coyoteT -= dt;
+        jumpBufferT -= dt;
+        if (onGround) coyoteT = 0.12f;
+
+        if (jumpBufferT > 0f && (onGround || coyoteT > 0f))
         {
             vel.y = JUMP_V;
             onGround = false;
-            jumpQueued = false;
+            coyoteT = 0f;
+            jumpBufferT = 0f;
         }
-        jumpQueued = false;
+        if (!jumpHeld && vel.y > 0f) vel.y *= 0.55f;
 
+        bool wasAir = !onGround;
+        float fallSpeed = 0f;
         float prevY = pos.y;
         vel.y -= GRAV * dt * 60f;
         pos.y += vel.y * dt * 60f;
 
+        bool landed = false;
         if (vel.y <= 0f)
         {
             for (int i = 0; i < plats.Length; i++)
@@ -896,12 +909,19 @@ public class Game : MonoBehaviour
                 if (pos.x + 16f < p.x || pos.x - 16f > p.x + p.w) continue;
                 if (prevY >= p.y - 1f && pos.y <= p.y)
                 {
+                    fallSpeed = prevY - pos.y;
                     pos.y = p.y;
                     vel.y = 0f;
                     onGround = true;
+                    landed = true;
                     break;
                 }
             }
+        }
+        if (landed && wasAir)
+        {
+            LandDust(fallSpeed);
+            if (fallSpeed > 14f) shake = Mathf.Max(shake, 4f);
         }
         bool stillOnPlat = false;
         if (onGround)
@@ -945,6 +965,20 @@ public class Game : MonoBehaviour
         trail.Add(new Vector3(pos.x, pos.y, face));
         if (trail.Count > 400) trail.RemoveAt(0);
 
+        // затухание частиц пыли после приземления
+        for (int i = 0; i < bits.Count; i++)
+        {
+            var b = bits[i];
+            if (!b.gameObject.activeSelf) continue;
+            var sr = b.GetComponent<SpriteRenderer>();
+            var c = sr.color;
+            c.a *= 0.95f;
+            sr.color = c;
+            b.position += bitVel[i] * dt * 60f;
+            var v = bitVel[i]; v.y -= 0.05f; bitVel[i] = v;
+            if (c.a < 0.05f) b.gameObject.SetActive(false);
+        }
+
         UpdateShadows(dt);
 
         if (hintTimer > 0f) hintTimer -= dt;
@@ -969,10 +1003,19 @@ public class Game : MonoBehaviour
         }
     }
 
-    float PlatYAt(float x)
+    void LandDust(float fallSpeed)
     {
-        foreach (var p in plats) if (x >= p.x && x <= p.x + p.w) return p.y;
-        return -1f;
+        int n = Mathf.Clamp(Mathf.RoundToInt(fallSpeed / 3f), 3, 8);
+        for (int i = 0; i < n; i++)
+        {
+            var b = bits[i];
+            b.gameObject.SetActive(true);
+            b.position = new Vector3(pos.x + Random.Range(-14f, 14f), pos.y + 4f, 0f);
+            b.localScale = new Vector3(2f, 2f, 1f);
+            var sr = b.GetComponent<SpriteRenderer>();
+            sr.color = new Color(0.55f, 0.50f, 0.42f, 0.8f);
+            bitVel[i] = new Vector3(Random.Range(-1.6f, 1.6f), Random.Range(0.4f, 1.4f), 0f);
+        }
     }
 
     void UpdateShadows(float dt)
