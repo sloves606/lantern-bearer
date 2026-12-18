@@ -70,6 +70,10 @@ public class Game : MonoBehaviour
     float shake, hitFlash, camX;
     float lightningT = 7f, flashA;
     bool jumpQueued;
+    float hudHintT, winAnimT;
+    bool wonShown, fullscreen;
+    bool shadowWasActive;
+    SpriteRenderer lhGlow;
 
     Font uiFont;
     Texture2D white;
@@ -264,7 +268,8 @@ public class Game : MonoBehaviour
                 var sr = go.AddComponent<SpriteRenderer>();
                 sr.sprite = dockSprite;
                 sr.sortingOrder = -100 + i;
-                sr.color = new Color(1.22f, 1.22f, 1.28f, 1f);
+                sr.color = new Color(1.34f, 1.34f, 1.4f, 1f);
+                sr.flipX = (i % 2 == 1);
                 go.transform.localScale = new Vector3(sy, sy, 1f);
                 go.transform.position = new Vector3(-tw + tw / 2f + i * tw, 0f, 2f);
             }
@@ -434,9 +439,10 @@ public class Game : MonoBehaviour
             var bsr = beam.AddComponent<SpriteRenderer>();
             bsr.sprite = glowSprite;
             bsr.sortingOrder = 3;
-            bsr.color = new Color(1f, 0.74f, 0.42f, 0.5f);
+            bsr.color = new Color(1f, 0.74f, 0.42f, 0.18f);
             beam.transform.localPosition = new Vector3(0f, 300f, 0f);
-            beam.transform.localScale = new Vector3(2.9f, 2.9f, 1f);
+            beam.transform.localScale = new Vector3(1.6f, 1.6f, 1f);
+            lhGlow = bsr;
         }
 
         for (int i = 0; i < lamps.Length; i++)
@@ -625,12 +631,14 @@ public class Game : MonoBehaviour
         player.transform.localScale = new Vector3(ART * face, ART, 1f);
 
         shadowA = new GameObject("shadowA");
+        shadowA.SetActive(false);
         shadowASR = shadowA.AddComponent<SpriteRenderer>();
         shadowASR.sprite = idleFrames[0];
         shadowASR.color = new Color(0.02f, 0.03f, 0.06f, 0.92f);
         shadowASR.sortingOrder = 10;
 
         shadowB = new GameObject("shadowB");
+        shadowB.SetActive(false);
         shadowBSR = shadowB.AddComponent<SpriteRenderer>();
         shadowBSR.sprite = idleFrames[0];
         shadowBSR.color = new Color(0.03f, 0.04f, 0.08f, 0.75f);
@@ -706,6 +714,10 @@ public class Game : MonoBehaviour
         shake = 0f;
         hitFlash = 0f;
         camX = 0f;
+        hudHintT = 0f;
+        winAnimT = 0f;
+        wonShown = false;
+        shadowWasActive = false;
         checkpoint = new Vector2(230f, H - 430f);
         trail.Clear();
         foreach (var l in lamps)
@@ -746,7 +758,7 @@ public class Game : MonoBehaviour
         }
 
         if (shotShow == "pause") paused = true;
-        else if (shotShow == "win") { won = true; t = 96f; deaths = 2; oil = 64f; }
+        else if (shotShow == "win") { won = true; wonShown = true; t = 96f; deaths = 2; oil = 64f; }
         else if (shotShow == "dead") { deadOverlay = true; }
     }
 
@@ -785,6 +797,21 @@ public class Game : MonoBehaviour
         ApplyCamera();
         UpdateFx(dt, Time.time);
         UpdateNight();
+
+        if (won && !wonShown)
+        {
+            winAnimT += dt;
+            float k = Mathf.Clamp01(winAnimT / 1.6f);
+            if (lhGlow != null)
+            {
+                lhGlow.color = new Color(1f, 0.74f, 0.42f, 0.18f + k * 0.62f);
+                float sc = 1.6f + k * 1.6f;
+                lhGlow.transform.localScale = new Vector3(sc, sc, 1f);
+            }
+            if (winAnimT >= 1.6f) wonShown = true;
+        }
+
+        if (Input.GetKeyDown(KeyCode.F11)) ToggleFullscreen();
 
         if (shotPath != null)
         {
@@ -826,6 +853,7 @@ public class Game : MonoBehaviour
         if (won || deadOverlay) return;
 
         t += dt;
+        hudHintT += dt;
 
         bool left = Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow);
         bool right = Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow);
@@ -896,7 +924,7 @@ public class Game : MonoBehaviour
                 l.lit = true;
                 checkpoint = new Vector2(l.x, l.y);
                 oil = Mathf.Min(100f, oil + 38f);
-                hintTimer = 2.6f;
+                hintTimer = 3.5f;
                 if (l.sr != null) l.sr.color = Color.white;
                 if (l.glow != null) l.glow.color = new Color(1f, 0.76f, 0.45f, 0.8f);
             }
@@ -925,15 +953,28 @@ public class Game : MonoBehaviour
         if (pos.x >= GOAL_X)
         {
             won = true;
+            winAnimT = 0f;
         }
     }
 
     void UpdateShadows(float dt)
     {
+        bool shadowActive = pos.x > 900f;
+        if (shadowActive && !shadowWasActive)
+        {
+            shPos[0] = new Vector2(pos.x - 120f, pos.y);
+            shPos[1] = new Vector2(pos.x - 220f, pos.y);
+            shVel[0] = shVel[1] = Vector2.zero;
+            shState[0] = shState[1] = 0;
+            shT[0] = shT[1] = 0f;
+        }
+        shadowWasActive = shadowActive;
         for (int i = 0; i < 2; i++)
         {
             var go = i == 0 ? shadowA : shadowB;
             var sr = i == 0 ? shadowASR : shadowBSR;
+            go.SetActive(shadowActive);
+            if (!shadowActive) continue;
             float keep = i == 0 ? 48f : 108f;
             if (raised) keep += 100f;
 
@@ -1174,7 +1215,7 @@ public class Game : MonoBehaviour
                 dyingType = "";
                 for (int i = 0; i < 2; i++)
                 {
-                    shPos[i] = new Vector2(pos.x + (i == 0 ? 170f : -190f), pos.y + 50f);
+                    shPos[i] = new Vector2(pos.x + (i == 0 ? 170f : -190f), pos.y);
                     shVel[i] = Vector2.zero;
                     shState[i] = 0;
                     shT[i] = 0f;
@@ -1235,7 +1276,7 @@ public class Game : MonoBehaviour
     void OnGUI()
     {
         EnsureStyles();
-        bool menu = paused || won || deadOverlay;
+        bool menu = paused || wonShown || deadOverlay;
         float k = Mathf.Min(Screen.width / W, Screen.height / H);
         float offX = (Screen.width - W * k) * 0.5f;
         float offY = (Screen.height - H * k) * 0.5f;
@@ -1252,7 +1293,13 @@ public class Game : MonoBehaviour
             Fill(new Rect(36f, 38f, 2f * oil, 12f), oil > 30f ? new Color(0.94f, 0.75f, 0.44f) : new Color(0.88f, 0.4f, 0.31f));
             Out(new Rect(36f, 38f, 200f, 12f), new Color(0.94f, 0.86f, 0.7f, 0.5f));
             GUI.Label(new Rect(244f, 42f, 80f, 22f), "灯油", labelStyle);
-            GUI.Label(new Rect(24f, 80f, 700f, 24f), "A / D 移动    SPACE 跳跃    F 举灯（光更亮，耗油更多）    P 暂停    R 重新开始", labelStyle);
+            float hintA = hudHintT < 4f ? 1f : Mathf.Clamp01(1f - (hudHintT - 4f) / 2f);
+            if (hintA > 0.01f)
+            {
+                var hst = new GUIStyle(labelStyle);
+                hst.normal.textColor = new Color(0.83f, 0.77f, 0.66f, hintA);
+                GUI.Label(new Rect(24f, 80f, 700f, 24f), "A / D 移动    SPACE 跳跃    F 举灯（光更亮，耗油更多）    P 暂停    R 重新开始", hst);
+            }
             if (hintTimer > 0f) GUI.Label(new Rect(24f, 104f, 400f, 24f), "灯座已点燃：存档点", labelStyle);
             else if (nearLamp) GUI.Label(new Rect(24f, 104f, 520f, 24f), "按住 F 举灯点燃灯座（补灯油 + 存档）", labelStyle);
             if (pos.x < 900f) GUI.Label(new Rect(24f, 128f, 400f, 24f), "→ 把火种送到灯塔", labelStyle);
@@ -1270,16 +1317,17 @@ public class Game : MonoBehaviour
         if (paused && !won && !deadOverlay)
         {
             Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.015f, 0.025f, 0.045f, 0.72f));
-            Panel(new Rect(300f, 118f, 360f, 306f));
-            StageLabel(142f, "暂停");
-            GUI.Label(new Rect(0f, 162f, W, 44f), "已暂停", bigStyle);
-            ThinLine(W / 2f, 216f, 150f, new Color(0.93f, 0.78f, 0.5f, 0.3f));
-            CenteredLabel(230f, "火光停在半途，真实的时间仍在走");
-            if (Btn(new Rect(W / 2f - 138f, 274f, 132f, 46f), "继续", true)) paused = false;
-            if (Btn(new Rect(W / 2f + 6f, 274f, 132f, 46f), "重新开始", false)) ResetGame();
-            if (Btn(new Rect(W / 2f - 138f, 332f, 132f, 40f), "主菜单", false)) GoMenu();
-            if (Btn(new Rect(W / 2f + 6f, 332f, 132f, 40f), "退出游戏", false)) QuitGame();
-            GUI.Label(new Rect(0f, 382f, W, 22f), "也可以按 P 继续", smallStyle);
+            Panel(new Rect(300f, 110f, 360f, 348f));
+            StageLabel(134f, "暂停");
+            GUI.Label(new Rect(0f, 154f, W, 44f), "已暂停", bigStyle);
+            ThinLine(W / 2f, 208f, 150f, new Color(0.93f, 0.78f, 0.5f, 0.3f));
+            CenteredLabel(222f, "火光停在半途，真实的时间仍在走");
+            if (Btn(new Rect(W / 2f - 138f, 262f, 132f, 46f), "继续", true)) paused = false;
+            if (Btn(new Rect(W / 2f + 6f, 262f, 132f, 46f), "重新开始", false)) ResetGame();
+            if (Btn(new Rect(W / 2f - 138f, 320f, 132f, 40f), "主菜单", false)) GoMenu();
+            if (Btn(new Rect(W / 2f + 6f, 320f, 132f, 40f), "退出游戏", false)) QuitGame();
+            if (Btn(new Rect(W / 2f - 66f, 376f, 132f, 36f), fullscreen ? "窗口化" : "全屏", false)) ToggleFullscreen();
+            GUI.Label(new Rect(0f, 424f, W, 22f), "也可以按 P 继续 · F11 全屏", smallStyle);
         }
 
         if (deadOverlay)
@@ -1298,7 +1346,7 @@ public class Game : MonoBehaviour
             GUI.Label(new Rect(0f, 362f, W, 22f), "也可以按 R 直接重来", smallStyle);
         }
 
-        if (won)
+        if (wonShown)
         {
             Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.014f, 0.028f, 0.052f, 0.84f));
             Panel(new Rect(272f, 96f, 416f, 358f));
@@ -1356,16 +1404,17 @@ public class Game : MonoBehaviour
         ThinLine(W / 2f, 206f, 120f, new Color(0.93f, 0.78f, 0.5f, 0.26f));
 
         if (Btn(new Rect(W / 2f - 150f, 232f, 300f, 52f), "开始游戏", true)) StartGame();
-        if (Btn(new Rect(W / 2f - 150f, 298f, 300f, 44f), "操作说明", false)) showHelp = !showHelp;
-        if (Btn(new Rect(W / 2f - 150f, 354f, 300f, 44f), "退出游戏", false)) QuitGame();
+        if (Btn(new Rect(W / 2f - 150f, 294f, 300f, 44f), "操作说明", false)) showHelp = !showHelp;
+        if (Btn(new Rect(W / 2f - 150f, 346f, 300f, 44f), fullscreen ? "窗口化" : "全屏", false)) ToggleFullscreen();
+        if (Btn(new Rect(W / 2f - 150f, 398f, 300f, 44f), "退出游戏", false)) QuitGame();
 
         var cr = new GUIStyle(smallStyle);
         cr.fontSize = 15;
-        GUI.Label(new Rect(0f, 442f, W, 24f), "按 Enter 或空格开始", cr);
+        GUI.Label(new Rect(0f, 452f, W, 24f), "按 Enter 或空格开始 · F11 切换全屏", cr);
 
         if (showHelp)
         {
-            Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.01f, 0.018f, 0.03f, 0.8f));
+            Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.01f, 0.018f, 0.03f, 0.92f));
             Panel(new Rect(280f, 108f, 400f, 322f));
             GUI.Label(new Rect(0f, 126f, W, 34f), "操作", bigStyle);
             ThinLine(W / 2f, 172f, 120f, new Color(0.93f, 0.78f, 0.5f, 0.26f));
@@ -1388,6 +1437,7 @@ public class Game : MonoBehaviour
 
         var v = new GUIStyle(labelStyle);
         v.alignment = TextAnchor.MiddleLeft;
+        v.normal.textColor = new Color(0.93f, 0.9f, 0.83f, 1f);
         GUI.Label(new Rect(W / 2f + 14f, y, W / 2f, 22f), text, v);
     }
 
@@ -1481,6 +1531,13 @@ public class Game : MonoBehaviour
         showHelp = false;
         ResetGame();
         uiPhase = 1;
+    }
+
+    void ToggleFullscreen()
+    {
+        fullscreen = !fullscreen;
+        Screen.fullScreen = fullscreen;
+        if (fullscreen) Screen.SetResolution(1920, 1080, true);
     }
 
     void QuitGame()
