@@ -192,21 +192,12 @@ public class Game : MonoBehaviour
         sky.transform.localScale = new Vector3((WORLD + 1200f) / w, 780f / h, 1f);
         sky.transform.position = new Vector3(WORLD / 2f, 300f, 3f);
 
-        var haze = new GameObject("haze");
-        haze.transform.SetParent(root, false);
-        var hsr = haze.AddComponent<SpriteRenderer>();
-        hsr.sprite = square;
-        hsr.color = new Color(0.07f, 0.1f, 0.15f, 0.16f);
-        hsr.sortingOrder = -90;
-        haze.transform.localScale = new Vector3(WORLD + 700f, 580f, 1f);
-        haze.transform.position = new Vector3(WORLD / 2f, 270f, 1.9f);
-
         int hh = 128;
         var gtex = new Texture2D(2, hh, TextureFormat.RGBA32, false);
         for (int y = 0; y < hh; y++)
         {
             float t = (float)y / (hh - 1);
-            float a = Mathf.Pow(t, 1.8f);
+            float a = Mathf.Sin(t * Mathf.PI);
             for (int x = 0; x < 2; x++) gtex.SetPixel(x, y, new Color(0.01f, 0.018f, 0.033f, a * 0.92f));
         }
         gtex.Apply();
@@ -268,29 +259,9 @@ public class Game : MonoBehaviour
             float sx = WORLD / dockSprite.texture.width;
             float sy = (H / VIEW) / dockSprite.texture.height;
             go.transform.localScale = new Vector3(sx, sy, 1f);
-            go.transform.position = new Vector3(WORLD / 2f, H / 2f / VIEW, 2f);
+            // опущено так, чтобы линия воды совпадала с водой геймплея
+            go.transform.position = new Vector3(WORLD / 2f, 120f, 2f);
         }
-
-        // водная полоса внизу, как градиент в веб-версии
-        int wh = 256;
-        var wtex = new Texture2D(2, wh, TextureFormat.RGBA32, false);
-        for (int y = 0; y < wh; y++)
-        {
-            float t = (float)y / (wh - 1);
-            Color c = Color.Lerp(new Color(0.118f, 0.314f, 0.471f, 0.5f),
-                                 new Color(0.024f, 0.078f, 0.133f, 0.82f), t);
-            for (int x = 0; x < 2; x++) wtex.SetPixel(x, y, c);
-        }
-        wtex.Apply();
-        wtex.filterMode = FilterMode.Bilinear;
-        var wsp = Sprite.Create(wtex, new Rect(0, 0, 2, wh), new Vector2(0.5f, 0.5f), 1f);
-        var water = new GameObject("waterStrip");
-        water.transform.SetParent(root, false);
-        var wsr = water.AddComponent<SpriteRenderer>();
-        wsr.sprite = wsp;
-        wsr.sortingOrder = -90;
-        water.transform.localScale = new Vector3((WORLD + 700f) / 2f, WATER_Y / wh, 1f);
-        water.transform.position = new Vector3(WORLD / 2f, WATER_Y / 2f - 4f, 1.9f);
     }
 
     Sprite MakeFadeSprite(bool toLeft)
@@ -953,6 +924,12 @@ public class Game : MonoBehaviour
         }
     }
 
+    float PlatYAt(float x)
+    {
+        foreach (var p in plats) if (x >= p.x && x <= p.x + p.w) return p.y;
+        return -1f;
+    }
+
     void UpdateShadows(float dt)
     {
         bool shadowActive = pos.x > 900f && !won;
@@ -1020,9 +997,11 @@ public class Game : MonoBehaviour
                 }
             }
 
-            // тень двигается по тем же правилам, что и ГГ: только две оси, высота повторяет игрока
+            // тень бегает только по дороге (платформам), над пропастью опускается к воде
             shPos[i].x += shVel[i].x * dt * 60f;
-            shPos[i].y = pos.y;
+            float py = PlatYAt(shPos[i].x);
+            if (py > 0f) shPos[i].y = Mathf.Lerp(shPos[i].y, py, 0.25f);
+            else shPos[i].y = Mathf.Lerp(shPos[i].y, 80f, 0.2f);
             shPos[i].x = Mathf.Clamp(shPos[i].x, 12f, WORLD - 24f);
 
             float sc = shVel[i].x < -0.1f ? -1f : 1f;
