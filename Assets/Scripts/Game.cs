@@ -7,6 +7,7 @@ public class Game : MonoBehaviour
     const float GRAV = 0.85f, JUMP_V = 14.6f, SPEED = 4.4f;
     const float ART = 0.68f;
     const float VIEW = 0.8f;   // масштаб геймплея: зум на 20% меньше
+    const int BG_VARIANT = 0;  // 0 = док-фото на весь уровень, 1 = силуэты города
     const float GOAL_X = 4180f;
 
     struct Plat { public float x, y, w; }
@@ -74,6 +75,7 @@ public class Game : MonoBehaviour
     float hudHintT, winAnimT;
     bool wonShown, fullscreen;
     bool shadowWasActive;
+    int shadowFrame;
     SpriteRenderer lhGlow;
 
     Font uiFont;
@@ -247,21 +249,64 @@ public class Game : MonoBehaviour
     void BuildBackground()
     {
         var root = new GameObject("BG").transform;
-        // один общий фон (док) растянут на весь уровень, без тайлинга
-        if (dockSprite != null)
+        if (BG_VARIANT == 0)
         {
-            var go = new GameObject("bgDock");
-            go.transform.SetParent(root, false);
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = dockSprite;
-            sr.sortingOrder = -100;
-            sr.color = new Color(1.55f, 1.55f, 1.62f, 1f);
-            float sx = WORLD / dockSprite.texture.width;
-            float sy = (H / VIEW) / dockSprite.texture.height;
-            go.transform.localScale = new Vector3(sx, sy, 1f);
-            // опущено так, чтобы линия воды совпадала с водой геймплея
-            go.transform.position = new Vector3(WORLD / 2f, 120f, 2f);
+            // вариант A: один фото-док растянут на весь уровень
+            if (dockSprite != null)
+            {
+                var go = new GameObject("bgDock");
+                go.transform.SetParent(root, false);
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = dockSprite;
+                sr.sortingOrder = -100;
+                sr.color = new Color(1.55f, 1.55f, 1.62f, 1f);
+                float sx = WORLD / dockSprite.texture.width;
+                float sy = (H / VIEW) / dockSprite.texture.height;
+                go.transform.localScale = new Vector3(sx, sy, 1f);
+                go.transform.position = new Vector3(WORLD / 2f, 120f, 2f);
+            }
         }
+        else
+        {
+            // вариант B: слои силуэтов города
+            AddSkyline(root, 160f, 460f, new Color(0.150f, 0.225f, 0.320f, 1f), 11);
+            AddSkyline(root, 90f,  380f, new Color(0.100f, 0.155f, 0.225f, 1f), 23);
+            AddSkyline(root, 20f,  280f, new Color(0.055f, 0.095f, 0.145f, 1f), 37);
+        }
+    }
+
+    void AddSkyline(Transform root, float baseY, float h, Color col, int seed)
+    {
+        int w = 2048, H = Mathf.RoundToInt(h);
+        var tex = new Texture2D(w, H, TextureFormat.RGBA32, false);
+        var rnd = new System.Random(seed);
+        for (int yy = 0; yy < H; yy++) for (int xx = 0; xx < w; xx++) tex.SetPixel(xx, yy, Color.clear);
+        float x = 0;
+        while (x < w)
+        {
+            int bw = rnd.Next(24, 72);
+            int bh = rnd.Next((int)(H * 0.25f), H);
+            for (int bx = (int)x; bx < Mathf.Min(w, (int)x + bw); bx++)
+                for (int by = 0; by < bh; by++) tex.SetPixel(bx, by, col);
+            if (rnd.Next(0, 3) == 0)
+            {
+                int tw = 16, th = rnd.Next(8, 20);
+                int cx = (int)x + bw / 2;
+                for (int tx = cx - tw / 2; tx < cx + tw / 2; tx++)
+                    for (int ty = bh; ty < bh + th && ty < H; ty++) tex.SetPixel(tx, ty, col);
+            }
+            x += bw + rnd.Next(2, 14);
+        }
+        tex.Apply();
+        tex.filterMode = FilterMode.Bilinear;
+        var sp = Sprite.Create(tex, new Rect(0, 0, w, H), new Vector2(0.5f, 0f), 1f);
+        var go = new GameObject("skyline");
+        go.transform.SetParent(root, false);
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = sp;
+        sr.sortingOrder = -100;
+        go.transform.localScale = new Vector3(WORLD * 1.6f / w, 1f, 1f);
+        go.transform.position = new Vector3(WORLD / 2f, baseY, 2f);
     }
 
     Sprite MakeFadeSprite(bool toLeft)
@@ -932,84 +977,35 @@ public class Game : MonoBehaviour
 
     void UpdateShadows(float dt)
     {
+        // изначальная механика: тени — призраки трейла, повторяют прошлые позиции курьера
+        int[] delays = { 95, 165 };
         bool shadowActive = pos.x > 900f && !won;
-        if (shadowActive && !shadowWasActive)
-        {
-            shPos[0] = new Vector2(pos.x - 120f, pos.y);
-            shPos[1] = new Vector2(pos.x - 220f, pos.y);
-            shVel[0] = shVel[1] = Vector2.zero;
-            shState[0] = shState[1] = 0;
-            shT[0] = shT[1] = 0f;
-        }
         shadowWasActive = shadowActive;
         for (int i = 0; i < 2; i++)
         {
             var go = i == 0 ? shadowA : shadowB;
             var sr = i == 0 ? shadowASR : shadowBSR;
-            go.SetActive(shadowActive);
+            go.SetActive(false);
             if (!shadowActive) continue;
-            float keep = i == 0 ? 70f : 150f;
-            if (raised) keep += 90f;
 
-            Vector2 toP = pos - shPos[i];
-            float dx = toP.x, dy = toP.y;
-            Vector2 dir = toP.magnitude > 0.01f ? toP / toP.magnitude : Vector2.zero;
-            shT[i] += dt;
+            int idx = trail.Count - delays[i];
+            if (idx < 0) continue;
+            var t = trail[idx];
+            shPos[i] = new Vector2(t.x, t.y);
+            go.SetActive(true);
 
-            if (shState[i] == 0)
+            bool near = Mathf.Abs(pos.x - t.x) < 60f && Mathf.Abs(pos.y - t.y) < 74f;
+            if (near)
             {
-                float back = -face;
-                float desiredX = pos.x + back * keep;
-                shVel[i].x = Mathf.Lerp(shVel[i].x, Mathf.Clamp((desiredX - shPos[i].x) * 0.09f, -3.4f, 3.4f), 0.13f);
-                if (!raised && Mathf.Abs(dx) < 40f && Mathf.Abs(dy) < 50f)
-                {
-                    shState[i] = 1;
-                    shT[i] = 0f;
-                }
-            }
-            else if (shState[i] == 1)
-            {
-                shVel[i].x = shVel[i].x * 0.84f + Mathf.Sin(shT[i] * 34f) * 0.35f;
-                if (shT[i] > 0.5f)
-                {
-                    shState[i] = 2;
-                    shT[i] = 0f;
-                    shVel[i] = new Vector2(dir.x * 8.6f, 0f);
-                }
-            }
-            else if (shState[i] == 2)
-            {
-                if (shT[i] > 0.2f && Mathf.Abs(dx) < 86f && Mathf.Abs(dy) < 50f) Bite(i);
-                if (shT[i] > 0.35f)
-                {
-                    shState[i] = 3;
-                    shT[i] = 0f;
-                    shVel[i] = new Vector2(-dir.x * 3.6f, 0f);
-                }
-            }
-            else
-            {
-                shVel[i] = Vector2.Lerp(shVel[i], new Vector2(0f, 0f), 0.04f);
-                if (shT[i] > 1.0f)
-                {
-                    shState[i] = 0;
-                    shT[i] = 0f;
-                }
+                oil -= 0.45f * dt * 60f;
+                shadowFrame++;
+                if (shadowFrame % 40 == 0) Bite(i);
             }
 
-            // тень бегает только по дороге (платформам), над пропастью опускается к воде
-            shPos[i].x += shVel[i].x * dt * 60f;
-            float py = PlatYAt(shPos[i].x);
-            if (py > 0f) shPos[i].y = Mathf.Lerp(shPos[i].y, py, 0.25f);
-            else shPos[i].y = Mathf.Lerp(shPos[i].y, 80f, 0.2f);
-            shPos[i].x = Mathf.Clamp(shPos[i].x, 12f, WORLD - 24f);
-
-            float sc = shVel[i].x < -0.1f ? -1f : 1f;
+            float sc = t.z < 0f ? -1f : 1f;
             go.transform.position = new Vector3(shPos[i].x, shPos[i].y - 34f, 0.5f);
-            go.transform.localScale = new Vector3(ART * sc * (shState[i] == 2 ? 1.12f : 1f),
-                                                  ART * (shState[i] == 2 ? 1.05f : 1f), 1f);
+            go.transform.localScale = new Vector3(ART * sc, ART, 1f);
 
-            // анимация синхронна с игроком
             Sprite s;
             if (!onGround) s = jumpFrames[Mathf.Clamp(vel.y > 6f ? 0 : vel.y > 1f ? 1 : vel.y > -1.5f ? 2 : vel.y > -6f ? 3 : 4, 0, jumpFrames.Length - 1)];
             else
