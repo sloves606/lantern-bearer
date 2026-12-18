@@ -6,6 +6,7 @@ public class Game : MonoBehaviour
     const float W = 960f, H = 540f, WORLD = 4400f, WATER_Y = 470f;
     const float GRAV = 0.85f, JUMP_V = 14.6f, SPEED = 4.4f;
     const float ART = 0.68f;
+    const float VIEW = 0.8f;   // масштаб геймплея: зум на 20% меньше
     const float GOAL_X = 4180f;
 
     struct Plat { public float x, y, w; }
@@ -126,10 +127,10 @@ public class Game : MonoBehaviour
             camGo.tag = "MainCamera";
         }
         cam.orthographic = true;
-        cam.orthographicSize = H / 2f;
+        cam.orthographicSize = H / 2f / VIEW;
         cam.clearFlags = CameraClearFlags.SolidColor;
         cam.backgroundColor = new Color(0.03f, 0.05f, 0.09f);
-        cam.transform.position = new Vector3(W / 2f, H / 2f, -10f);
+        cam.transform.position = new Vector3(W / 2f, H / 2f / VIEW, -10f);
 
         // координаты платформ заданы сверху вниз (как в исходной игре) — переводим в Unity (y вверх)
         for (int i = 0; i < plats.Length; i++)
@@ -255,24 +256,19 @@ public class Game : MonoBehaviour
     void BuildBackground()
     {
         var root = new GameObject("BG").transform;
-        // один общий фон (док) тайлит по всему уровню, как в веб-версии
+        // один общий фон (док) растянут на весь уровень, без тайлинга
         if (dockSprite != null)
         {
-            float sy = H / dockSprite.texture.height;
-            float tw = dockSprite.texture.width * sy;
-            int n = Mathf.CeilToInt((WORLD + 2f * tw) / tw) + 1;
-            for (int i = 0; i < n; i++)
-            {
-                var go = new GameObject("bg" + i);
-                go.transform.SetParent(root, false);
-                var sr = go.AddComponent<SpriteRenderer>();
-                sr.sprite = dockSprite;
-                sr.sortingOrder = -100 + i;
-                sr.color = new Color(1.34f, 1.34f, 1.4f, 1f);
-                sr.flipX = (i % 2 == 1);
-                go.transform.localScale = new Vector3(sy, sy, 1f);
-                go.transform.position = new Vector3(-tw + tw / 2f + i * tw, 0f, 2f);
-            }
+            var go = new GameObject("bgDock");
+            go.transform.SetParent(root, false);
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = dockSprite;
+            sr.sortingOrder = -100;
+            sr.color = new Color(1.55f, 1.55f, 1.62f, 1f);
+            float sx = WORLD / dockSprite.texture.width;
+            float sy = (H / VIEW) / dockSprite.texture.height;
+            go.transform.localScale = new Vector3(sx, sy, 1f);
+            go.transform.position = new Vector3(WORLD / 2f, H / 2f / VIEW, 2f);
         }
 
         // водная полоса внизу, как градиент в веб-версии
@@ -959,7 +955,7 @@ public class Game : MonoBehaviour
 
     void UpdateShadows(float dt)
     {
-        bool shadowActive = pos.x > 900f;
+        bool shadowActive = pos.x > 900f && !won;
         if (shadowActive && !shadowWasActive)
         {
             shPos[0] = new Vector2(pos.x - 120f, pos.y);
@@ -975,24 +971,20 @@ public class Game : MonoBehaviour
             var sr = i == 0 ? shadowASR : shadowBSR;
             go.SetActive(shadowActive);
             if (!shadowActive) continue;
-            float keep = i == 0 ? 48f : 108f;
-            if (raised) keep += 100f;
+            float keep = i == 0 ? 70f : 150f;
+            if (raised) keep += 90f;
 
             Vector2 toP = pos - shPos[i];
             float dx = toP.x, dy = toP.y;
-            float d = toP.magnitude;
-            Vector2 dir = d > 0.01f ? toP / d : Vector2.zero;
+            Vector2 dir = toP.magnitude > 0.01f ? toP / toP.magnitude : Vector2.zero;
             shT[i] += dt;
 
             if (shState[i] == 0)
             {
-                float want = keep + Mathf.Sin(shT[i] * 1.7f + shPhase[i]) * 16f;
-                float ahead = Mathf.Clamp((Mathf.Abs(dx) - want) * 0.09f, -3.6f, 3.6f);
-                shVel[i].x = Mathf.Lerp(shVel[i].x, Mathf.Sign(dx) * ahead, 0.13f)
-                             + Mathf.Cos(shT[i] * 2.1f + shPhase[i]) * 0.26f;
-                // тень держится той же высоты, что и игрок (2 оси, без свободного полёта)
-                shVel[i].y = Mathf.Lerp(shVel[i].y, dy * 0.10f, 0.13f);
-                if (!raised && d < keep + 20f && Mathf.Abs(dy) < 90f)
+                float back = -face;
+                float desiredX = pos.x + back * keep;
+                shVel[i].x = Mathf.Lerp(shVel[i].x, Mathf.Clamp((desiredX - shPos[i].x) * 0.09f, -3.4f, 3.4f), 0.13f);
+                if (!raised && Mathf.Abs(dx) < 40f && Mathf.Abs(dy) < 50f)
                 {
                     shState[i] = 1;
                     shT[i] = 0f;
@@ -1001,27 +993,26 @@ public class Game : MonoBehaviour
             else if (shState[i] == 1)
             {
                 shVel[i].x = shVel[i].x * 0.84f + Mathf.Sin(shT[i] * 34f) * 0.35f;
-                shVel[i].y = Mathf.Lerp(shVel[i].y, dy * 0.08f, 0.13f);
                 if (shT[i] > 0.5f)
                 {
                     shState[i] = 2;
                     shT[i] = 0f;
-                    shVel[i] = new Vector2(dir.x * 8.6f, dy * 0.12f);
+                    shVel[i] = new Vector2(dir.x * 8.6f, 0f);
                 }
             }
             else if (shState[i] == 2)
             {
-                if (shT[i] > 0.2f && (pos - shPos[i]).magnitude < 86f) Bite(i);
+                if (shT[i] > 0.2f && Mathf.Abs(dx) < 86f && Mathf.Abs(dy) < 50f) Bite(i);
                 if (shT[i] > 0.35f)
                 {
                     shState[i] = 3;
                     shT[i] = 0f;
-                    shVel[i] = new Vector2(-dir.x * 3.6f, dy * 0.08f);
+                    shVel[i] = new Vector2(-dir.x * 3.6f, 0f);
                 }
             }
             else
             {
-                shVel[i] = Vector2.Lerp(shVel[i], new Vector2(0f, dy * 0.08f), 0.04f);
+                shVel[i] = Vector2.Lerp(shVel[i], new Vector2(0f, 0f), 0.04f);
                 if (shT[i] > 1.0f)
                 {
                     shState[i] = 0;
@@ -1029,16 +1020,26 @@ public class Game : MonoBehaviour
                 }
             }
 
-            shPos[i] += shVel[i] * dt * 60f;
+            // тень двигается по тем же правилам, что и ГГ: только две оси, высота повторяет игрока
+            shPos[i].x += shVel[i].x * dt * 60f;
+            shPos[i].y = pos.y;
             shPos[i].x = Mathf.Clamp(shPos[i].x, 12f, WORLD - 24f);
-            shPos[i].y = Mathf.Clamp(shPos[i].y, 120f, 500f);
 
             float sc = shVel[i].x < -0.1f ? -1f : 1f;
-            go.SetActive(true);
             go.transform.position = new Vector3(shPos[i].x, shPos[i].y - 34f, 0.5f);
             go.transform.localScale = new Vector3(ART * sc * (shState[i] == 2 ? 1.12f : 1f),
                                                   ART * (shState[i] == 2 ? 1.05f : 1f), 1f);
-            sr.sprite = shState[i] == 2 ? jumpFrames[1] : runFrames[Mathf.Abs((int)(shT[i] * 9f)) % runFrames.Length];
+
+            // анимация синхронна с игроком
+            Sprite s;
+            if (!onGround) s = jumpFrames[Mathf.Clamp(vel.y > 6f ? 0 : vel.y > 1f ? 1 : vel.y > -1.5f ? 2 : vel.y > -6f ? 3 : 4, 0, jumpFrames.Length - 1)];
+            else
+            {
+                bool moving = Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.RightArrow);
+                s = moving ? runFrames[Mathf.Abs(Mathf.FloorToInt(runTimer)) % runFrames.Length]
+                           : idleFrames[Mathf.FloorToInt(animTimer * 5f) % idleFrames.Length];
+            }
+            sr.sprite = s;
             sr.flipX = sc < 0f;
             sr.color = i == 0 ? new Color(0.02f, 0.03f, 0.06f, 0.96f) : new Color(0.03f, 0.04f, 0.08f, 0.82f);
         }
@@ -1126,14 +1127,15 @@ public class Game : MonoBehaviour
     {
         cam.rect = new Rect(0f, 0f, 1f, 1f);
         float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
-        visW = Mathf.Max(W, H * aspect);
-        if (nightQuad != null) nightQuad.transform.localScale = new Vector3(visW + 8f, H + 8f, 1f);
+        float visH = H / VIEW;
+        visW = Mathf.Max(W, visH * aspect);
+        if (nightQuad != null) nightQuad.transform.localScale = new Vector3(visW + 8f, visH + 8f, 1f);
     }
 
     void ApplyCamera()
     {
-        camX = Mathf.Clamp(pos.x - W / 2f, 0f, WORLD - W);
-        cam.transform.position = new Vector3(camX + W / 2f + shake * 0.4f, H / 2f + shake * 0.2f, -10f);
+        camX = Mathf.Clamp(pos.x - visW / 2f, 0f, WORLD - visW);
+        cam.transform.position = new Vector3(camX + visW / 2f + shake * 0.4f, H / 2f / VIEW + shake * 0.2f, -10f);
     }
 
     void UpdateNight()
