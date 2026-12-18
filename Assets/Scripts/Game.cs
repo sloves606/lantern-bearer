@@ -251,23 +251,45 @@ public class Game : MonoBehaviour
     void BuildBackground()
     {
         var root = new GameObject("BG").transform;
-        int[,] layout = new int[,]
+        // один общий фон (док) тайлит по всему уровню, как в веб-версии
+        if (dockSprite != null)
         {
-            { 950, 0 }, { 2500, 1 }, { 4000, 1 }
-        };
-        for (int i = 0; i < layout.GetLength(0); i++)
-        {
-            int cx = layout[i, 0];
-            Sprite sp = layout[i, 1] == 0 ? dockSprite : waterSprite;
-            if (sp == null) continue;
-            var go = new GameObject("bg" + i);
-            go.transform.SetParent(root, false);
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = sp;
-            sr.sortingOrder = -100 + i;
-            go.transform.localScale = new Vector3(1.5f, 1.5f, 1f);
-            go.transform.position = new Vector3(cx, 0f, 2f);
+            float sy = H / dockSprite.texture.height;
+            float tw = dockSprite.texture.width * sy;
+            int n = Mathf.CeilToInt((WORLD + 2f * tw) / tw) + 1;
+            for (int i = 0; i < n; i++)
+            {
+                var go = new GameObject("bg" + i);
+                go.transform.SetParent(root, false);
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = dockSprite;
+                sr.sortingOrder = -100 + i;
+                sr.color = new Color(1.22f, 1.22f, 1.28f, 1f);
+                go.transform.localScale = new Vector3(sy, sy, 1f);
+                go.transform.position = new Vector3(-tw + tw / 2f + i * tw, 0f, 2f);
+            }
         }
+
+        // водная полоса внизу, как градиент в веб-версии
+        int wh = 256;
+        var wtex = new Texture2D(2, wh, TextureFormat.RGBA32, false);
+        for (int y = 0; y < wh; y++)
+        {
+            float t = (float)y / (wh - 1);
+            Color c = Color.Lerp(new Color(0.118f, 0.314f, 0.471f, 0.5f),
+                                 new Color(0.024f, 0.078f, 0.133f, 0.82f), t);
+            for (int x = 0; x < 2; x++) wtex.SetPixel(x, y, c);
+        }
+        wtex.Apply();
+        wtex.filterMode = FilterMode.Bilinear;
+        var wsp = Sprite.Create(wtex, new Rect(0, 0, 2, wh), new Vector2(0.5f, 0.5f), 1f);
+        var water = new GameObject("waterStrip");
+        water.transform.SetParent(root, false);
+        var wsr = water.AddComponent<SpriteRenderer>();
+        wsr.sprite = wsp;
+        wsr.sortingOrder = -90;
+        water.transform.localScale = new Vector3((WORLD + 700f) / 2f, WATER_Y / wh, 1f);
+        water.transform.position = new Vector3(WORLD / 2f, WATER_Y / 2f - 4f, 1.9f);
     }
 
     Sprite MakeFadeSprite(bool toLeft)
@@ -697,7 +719,7 @@ public class Game : MonoBehaviour
         nearLamp = false;
         for (int i = 0; i < 2; i++)
         {
-            shPos[i] = new Vector2(pos.x + (i == 0 ? 150f : -170f), pos.y + (i == 0 ? 30f : 60f));
+            shPos[i] = new Vector2(pos.x + (i == 0 ? 150f : -170f), pos.y);
             shVel[i] = Vector2.zero;
             shState[i] = 0;
             shT[i] = 0f;
@@ -916,6 +938,7 @@ public class Game : MonoBehaviour
             if (raised) keep += 100f;
 
             Vector2 toP = pos - shPos[i];
+            float dx = toP.x, dy = toP.y;
             float d = toP.magnitude;
             Vector2 dir = d > 0.01f ? toP / d : Vector2.zero;
             shT[i] += dt;
@@ -923,11 +946,12 @@ public class Game : MonoBehaviour
             if (shState[i] == 0)
             {
                 float want = keep + Mathf.Sin(shT[i] * 1.7f + shPhase[i]) * 16f;
-                Vector2 target = dir * Mathf.Clamp((d - want) * 0.09f, -3.6f, 3.6f);
-                shVel[i] = Vector2.Lerp(shVel[i], target, 0.13f);
-                shVel[i] += new Vector2(Mathf.Cos(shT[i] * 2.1f + shPhase[i]) * 0.26f,
-                                        Mathf.Sin(shT[i] * 2.5f + shPhase[i]) * 0.5f);
-                if (!raised && d < keep + 20f && Mathf.Abs(pos.y - shPos[i].y) < 90f)
+                float ahead = Mathf.Clamp((Mathf.Abs(dx) - want) * 0.09f, -3.6f, 3.6f);
+                shVel[i].x = Mathf.Lerp(shVel[i].x, Mathf.Sign(dx) * ahead, 0.13f)
+                             + Mathf.Cos(shT[i] * 2.1f + shPhase[i]) * 0.26f;
+                // тень держится той же высоты, что и игрок (2 оси, без свободного полёта)
+                shVel[i].y = Mathf.Lerp(shVel[i].y, dy * 0.10f, 0.13f);
+                if (!raised && d < keep + 20f && Mathf.Abs(dy) < 90f)
                 {
                     shState[i] = 1;
                     shT[i] = 0f;
@@ -935,13 +959,13 @@ public class Game : MonoBehaviour
             }
             else if (shState[i] == 1)
             {
-                shVel[i] *= 0.84f;
-                shVel[i] += new Vector2(Mathf.Sin(shT[i] * 34f) * 0.35f, 0f);
+                shVel[i].x = shVel[i].x * 0.84f + Mathf.Sin(shT[i] * 34f) * 0.35f;
+                shVel[i].y = Mathf.Lerp(shVel[i].y, dy * 0.08f, 0.13f);
                 if (shT[i] > 0.5f)
                 {
                     shState[i] = 2;
                     shT[i] = 0f;
-                    shVel[i] = dir * 8.6f;
+                    shVel[i] = new Vector2(dir.x * 8.6f, dy * 0.12f);
                 }
             }
             else if (shState[i] == 2)
@@ -951,12 +975,12 @@ public class Game : MonoBehaviour
                 {
                     shState[i] = 3;
                     shT[i] = 0f;
-                    shVel[i] = -dir * 3.6f + new Vector2(0f, 2.2f);
+                    shVel[i] = new Vector2(-dir.x * 3.6f, dy * 0.08f);
                 }
             }
             else
             {
-                shVel[i] = Vector2.Lerp(shVel[i], Vector2.zero, 0.04f);
+                shVel[i] = Vector2.Lerp(shVel[i], new Vector2(0f, dy * 0.08f), 0.04f);
                 if (shT[i] > 1.0f)
                 {
                     shState[i] = 0;
