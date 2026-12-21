@@ -1255,7 +1255,8 @@ public class Game : MonoBehaviour
     {
         if (uiFont == null)
         {
-            uiFont = Font.CreateDynamicFontFromOSFont(new string[] { "Microsoft YaHei", "微软雅黑", "SimHei", "Arial" }, 18);
+            var embedded = Resources.Load<Font>("simhei");
+            uiFont = embedded != null ? embedded : Font.CreateDynamicFontFromOSFont(new string[] { "Microsoft YaHei", "微软雅黑", "SimHei", "Arial" }, 18);
         }
         if (labelStyle != null) return;
         labelStyle = new GUIStyle(GUI.skin.label);
@@ -1406,7 +1407,7 @@ public class Game : MonoBehaviour
         t3.fontSize = 15;
         t3.normal.textColor = new Color(0.72f, 0.7f, 0.64f, a * 0.55f);
 
-        GUI.Label(new Rect(0f, 168f, W, 112f), "灯　使", t1);
+        GUI.Label(new Rect(0f, 168f, W, 112f), "灯使", t1);
         ThinLine(W / 2f, 286f, 220f, new Color(0.93f, 0.78f, 0.5f, 0.35f * a));
         GUI.Label(new Rect(0f, 298f, W, 24f), "THE LANTERN BEARER", t2);
         GUI.Label(new Rect(0f, 476f, W, 24f), "按 任 意 键 继 续", t3);
@@ -1414,13 +1415,17 @@ public class Game : MonoBehaviour
 
     void DrawMenu()
     {
-        Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.014f, 0.024f, 0.042f, 0.88f));
-        Fill(new Rect(0f, 0f, W, 210f), new Color(0.006f, 0.012f, 0.022f, 0.5f));
+        Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.014f, 0.024f, 0.042f, 0.55f));
+        Fill(new Rect(0f, 0f, W, 210f), new Color(0.006f, 0.012f, 0.022f, 0.45f));
 
         var t1 = new GUIStyle(hugeStyle);
         t1.fontSize = 62;
-        GUI.Label(new Rect(0f, 66f, W, 84f), "灯　使", t1);
-        GUI.Label(new Rect(0f, 160f, W, 22f), "夜港的第一盏灯", subStyle);
+        GUI.Label(new Rect(0f, 66f, W, 84f), "灯使", t1);
+        var tSub = new GUIStyle(labelStyle);
+        tSub.alignment = TextAnchor.MiddleCenter;
+        tSub.fontSize = 18;
+        tSub.normal.textColor = new Color(0.88f, 0.84f, 0.76f);
+        GUI.Label(new Rect(0f, 160f, W, 22f), "夜港的第一盏灯", tSub);
         ThinLine(W / 2f, 206f, 120f, new Color(0.93f, 0.78f, 0.5f, 0.26f));
 
         if (Btn(new Rect(W / 2f - 150f, 232f, 300f, 52f), "开始游戏", true)) StartGame();
