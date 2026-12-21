@@ -12,19 +12,6 @@ public class Game : MonoBehaviour
 
     struct Plat { public float x, y, w; }
 
-    Plat[] plats = new Plat[]
-    {
-        new Plat { x = 0f,    y = 430f, w = 620f },
-        new Plat { x = 690f,  y = 420f, w = 530f },
-        new Plat { x = 1290f, y = 430f, w = 520f },
-        new Plat { x = 1880f, y = 390f, w = 280f },
-        new Plat { x = 2230f, y = 340f, w = 270f },
-        new Plat { x = 2570f, y = 300f, w = 300f },
-        new Plat { x = 2940f, y = 330f, w = 280f },
-        new Plat { x = 3290f, y = 300f, w = 260f },
-        new Plat { x = 3620f, y = 300f, w = 780f }
-    };
-
     class Lamp
     {
         public float x, y;
@@ -33,12 +20,16 @@ public class Game : MonoBehaviour
         public SpriteRenderer glow;
     }
 
-    Lamp[] lamps = new Lamp[]
+    class LevelDef
     {
-        new Lamp { x = 980f,  y = 420f },
-        new Lamp { x = 2080f, y = 390f },
-        new Lamp { x = 3300f, y = 300f }
-    };
+        public List<Plat> plats = new List<Plat>();
+        public List<Lamp> lamps = new List<Lamp>();
+    }
+
+    List<Plat> plats;
+    List<Lamp> lamps;
+    LevelDef[] levels;
+    int levelIndex;
 
     Sprite[] runFrames, jumpFrames, idleFrames;
     Sprite dockSprite, waterSprite, lampSprite, lighthouseSprite, glowSprite;
@@ -47,6 +38,7 @@ public class Game : MonoBehaviour
 
     Camera cam;
     GameObject player, shadowA, shadowB, nightQuad;
+    Transform platsRoot, propsRoot;
     SpriteRenderer playerSR, shadowASR, shadowBSR;
     Material nightMat;
 
@@ -136,19 +128,20 @@ public class Game : MonoBehaviour
         cam.transform.position = new Vector3(W / 2f, H / 2f / VIEW, -10f);
 
         // координаты платформ заданы сверху вниз (как в исходной игре) — переводим в Unity (y вверх)
-        for (int i = 0; i < plats.Length; i++)
-        {
-            var p = plats[i];
-            p.y = H - p.y;
-            plats[i] = p;
-        }
-        foreach (var l in lamps) l.y = H - l.y;
+        levels = BuildLevels();
+        plats = new List<Plat>();
+        lamps = new List<Lamp>();
+        levelIndex = 0;
+        if (shotShow == "level2") levelIndex = 1;
+        else if (shotShow == "level3") levelIndex = 2;
+        LoadLevelData(levelIndex);
 
         BuildBackdrop();
         BuildBackground();
         BuildEdgeFade();
         BuildPlatforms();
         BuildProps();
+        BuildClaws();
         BuildFx();
         BuildPlayer();
         BuildNight();
@@ -348,11 +341,12 @@ public class Game : MonoBehaviour
 
     void BuildPlatforms()
     {
-        var root = new GameObject("Plats").transform;
+        if (platsRoot == null) platsRoot = new GameObject("Plats").transform;
+        foreach (Transform ch in platsRoot) Object.Destroy(ch.gameObject);
         foreach (var p in plats)
         {
             var deck = new GameObject("deck");
-            deck.transform.SetParent(root, false);
+            deck.transform.SetParent(platsRoot, false);
             var sr = deck.AddComponent<SpriteRenderer>();
             sr.sprite = MakeDeckSprite(Mathf.RoundToInt(p.w));
             sr.sortingOrder = 6;
@@ -363,7 +357,7 @@ public class Game : MonoBehaviour
             {
                 float px = p.x + p.w * (i + 0.5f) / posts;
                 float ph = 70f + (i % 2) * 26f;
-                MakeBar(root, "post", px, p.y - ph / 2f, 13f, ph, new Color(0.075f, 0.06f, 0.055f, 0.95f), 3);
+                MakeBar(platsRoot, "post", px, p.y - ph / 2f, 13f, ph, new Color(0.075f, 0.06f, 0.055f, 0.95f), 3);
             }
         }
     }
@@ -436,12 +430,13 @@ public class Game : MonoBehaviour
 
     void BuildProps()
     {
-        var root = new GameObject("Props").transform;
+        if (propsRoot == null) propsRoot = new GameObject("Props").transform;
+        foreach (Transform ch in propsRoot) Object.Destroy(ch.gameObject);
 
         if (lighthouseSprite != null)
         {
             var lh = new GameObject("lighthouse");
-            lh.transform.SetParent(root, false);
+            lh.transform.SetParent(propsRoot, false);
             var sr = lh.AddComponent<SpriteRenderer>();
             sr.sprite = lighthouseSprite;
             sr.sortingOrder = -20;
@@ -458,10 +453,10 @@ public class Game : MonoBehaviour
             lhGlow = bsr;
         }
 
-        for (int i = 0; i < lamps.Length; i++)
+        for (int i = 0; i < lamps.Count; i++)
         {
             var go = new GameObject("lamp" + i);
-            go.transform.SetParent(root, false);
+            go.transform.SetParent(propsRoot, false);
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = lampSprite;
             sr.sortingOrder = 16;
@@ -479,7 +474,11 @@ public class Game : MonoBehaviour
             g.transform.localScale = new Vector3(1.6f, 1.6f, 1f);
             lamps[i].glow = gsr;
         }
+    }
 
+    void BuildClaws()
+    {
+        var root = new GameObject("Claws").transform;
         for (int i = 0; i < claws.Length; i++)
         {
             var go = new GameObject("claw" + i);
@@ -704,6 +703,84 @@ public class Game : MonoBehaviour
         }
     }
 
+    // ───────────────────────── уровни
+
+    const int PLAYABLE_LEVELS = 3;   // остальные 7 — заглушки «в разработке»
+
+    LevelDef[] BuildLevels()
+    {
+        var arr = new LevelDef[PLAYABLE_LEVELS];
+        arr[0] = OriginalLevel();
+        for (int i = 1; i < PLAYABLE_LEVELS; i++) arr[i] = GenLevel(i);
+        return arr;
+    }
+
+    LevelDef OriginalLevel()
+    {
+        var def = new LevelDef();
+        def.plats.Add(new Plat { x = 0f,    y = 430f, w = 620f });
+        def.plats.Add(new Plat { x = 690f,  y = 420f, w = 530f });
+        def.plats.Add(new Plat { x = 1290f, y = 430f, w = 520f });
+        def.plats.Add(new Plat { x = 1880f, y = 390f, w = 280f });
+        def.plats.Add(new Plat { x = 2230f, y = 340f, w = 270f });
+        def.plats.Add(new Plat { x = 2570f, y = 300f, w = 300f });
+        def.plats.Add(new Plat { x = 2940f, y = 330f, w = 280f });
+        def.plats.Add(new Plat { x = 3290f, y = 300f, w = 260f });
+        def.plats.Add(new Plat { x = 3620f, y = 300f, w = 780f });
+        def.lamps.Add(new Lamp { x = 980f,  y = 420f });
+        def.lamps.Add(new Lamp { x = 2080f, y = 390f });
+        def.lamps.Add(new Lamp { x = 3300f, y = 300f });
+        return def;
+    }
+
+    LevelDef GenLevel(int idx)
+    {
+        var def = new LevelDef();
+        var rnd = new System.Random(2000 + idx);
+        float d = idx / 9f;
+        def.plats.Add(new Plat { x = 0f, y = 430f, w = 620f });
+        int n = 8;
+        float firstX = 780f, lastX = 3450f;
+        for (int k = 1; k <= n; k++)
+        {
+            float cx = firstX + (lastX - firstX) * (k - 1) / (n - 1);
+            float dw = 260f - d * 20f + rnd.Next(-10, 11);
+            dw = Mathf.Clamp(dw, 230f, 280f);
+            float y = 300f + rnd.Next(0, 36);
+            if (k == 1) y = 400f + rnd.Next(0, 30);
+            def.plats.Add(new Plat { x = cx - dw / 2f, y = y, w = dw });
+            if (k == 2 || k == 5) def.lamps.Add(new Lamp { x = cx, y = y });
+        }
+        def.plats.Add(new Plat { x = 3620f, y = 300f, w = 780f });
+        return def;
+    }
+
+    void LoadLevelData(int idx)
+    {
+        var def = levels[idx];
+        plats = new List<Plat>(def.plats.Count);
+        foreach (var p in def.plats)
+        {
+            var np = p;
+            np.y = H - p.y;
+            plats.Add(np);
+        }
+        lamps = new List<Lamp>(def.lamps.Count);
+        foreach (var l in def.lamps)
+        {
+            lamps.Add(new Lamp { x = l.x, y = H - l.y, lit = false });
+        }
+    }
+
+    void LoadLevel(int idx)
+    {
+        levelIndex = idx;
+        LoadLevelData(idx);
+        BuildPlatforms();
+        BuildProps();
+        ResetGame();
+    }
+
     // ───────────────────────── состояние
 
     void ResetGame()
@@ -759,7 +836,7 @@ public class Game : MonoBehaviour
         if (shotX >= 0f)
         {
             pos.x = shotX;
-            for (int i = 0; i < plats.Length; i++)
+            for (int i = 0; i < plats.Count; i++)
             {
                 var p = plats[i];
                 if (pos.x >= p.x && pos.x <= p.x + p.w) { pos.y = p.y; onGround = true; break; }
@@ -853,9 +930,20 @@ public class Game : MonoBehaviour
 
     void StartGame()
     {
-        ResetGame();
+        StartGame(0);
+    }
+
+    void StartGame(int idx)
+    {
+        LoadLevel(idx);
         showHelp = false;
         uiPhase = 2;
+    }
+
+    void NextLevel()
+    {
+        if (levelIndex < levels.Length - 1) LoadLevel(levelIndex + 1);
+        else GoMenu();
     }
 
     void Step(float dt)
@@ -903,7 +991,7 @@ public class Game : MonoBehaviour
         bool landed = false;
         if (vel.y <= 0f)
         {
-            for (int i = 0; i < plats.Length; i++)
+            for (int i = 0; i < plats.Count; i++)
             {
                 var p = plats[i];
                 if (pos.x + 16f < p.x || pos.x - 16f > p.x + p.w) continue;
@@ -926,7 +1014,7 @@ public class Game : MonoBehaviour
         bool stillOnPlat = false;
         if (onGround)
         {
-            for (int i = 0; i < plats.Length; i++)
+            for (int i = 0; i < plats.Count; i++)
             {
                 var p = plats[i];
                 if (pos.x + 16f >= p.x && pos.x - 16f <= p.x + p.w && Mathf.Abs(pos.y - p.y) < 2f)
@@ -945,7 +1033,7 @@ public class Game : MonoBehaviour
         oil -= (raised ? 4.6f : 1.1f) * dt;
 
         nearLamp = false;
-        for (int i = 0; i < lamps.Length; i++)
+        for (int i = 0; i < lamps.Count; i++)
         {
             var l = lamps[i];
             if (l.lit) continue;
@@ -1164,7 +1252,7 @@ public class Game : MonoBehaviour
         float r = (raised ? 320f : 185f);
         if (dying > 0) r = Mathf.Max(46f, r * Mathf.Max(0f, 1f - dying / 60f));
         lv[n++] = new Vector4((pos.x - camX) / visW, (pos.y + 46f) / H, r / H, 0f);
-        for (int i = 0; i < lamps.Length && n < 8; i++)
+        for (int i = 0; i < lamps.Count && n < 8; i++)
         {
             if (!lamps[i].lit) continue;
             float lx = lamps[i].x - camX;
@@ -1314,6 +1402,7 @@ public class Game : MonoBehaviour
             Fill(new Rect(36f, 38f, 2f * oil, 12f), oil > 30f ? new Color(0.94f, 0.75f, 0.44f) : new Color(0.88f, 0.4f, 0.31f));
             Out(new Rect(36f, 38f, 200f, 12f), new Color(0.94f, 0.86f, 0.7f, 0.5f));
             GUI.Label(new Rect(244f, 42f, 80f, 22f), "灯油", labelStyle);
+            GUI.Label(new Rect(600f, 42f, 220f, 22f), "第 " + (levelIndex + 1) + " / " + levels.Length + " 关", labelStyle);
             float hintA = hudHintT < 4f ? 1f : Mathf.Clamp01(1f - (hudHintT - 4f) / 2f);
             if (hintA > 0.01f)
             {
@@ -1371,7 +1460,7 @@ public class Game : MonoBehaviour
         {
             Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.014f, 0.028f, 0.052f, 0.84f));
             Panel(new Rect(272f, 96f, 416f, 358f));
-            StageLabel(120f, "关卡完成");
+            StageLabel(120f, "第 " + (levelIndex + 1) + " 关完成");
             GUI.Label(new Rect(0f, 140f, W, 44f), "火种已送达", bigStyle);
             CenteredLabel(188f, "灯塔亮了，黑暗退到海平面上");
             ThinLine(W / 2f, 226f, 190f, new Color(0.93f, 0.78f, 0.5f, 0.28f));
@@ -1379,8 +1468,12 @@ public class Game : MonoBehaviour
             Stat(272f, "跌倒", deaths + " 次");
             Stat(300f, "剩余灯油", Mathf.RoundToInt(Mathf.Clamp(oil, 0f, 100f)) + " %");
             ThinLine(W / 2f, 334f, 190f, new Color(0.93f, 0.78f, 0.5f, 0.18f));
-            if (Btn(new Rect(W / 2f - 138f, 352f, 132f, 46f), "再玩一次", true)) ResetGame();
-            if (Btn(new Rect(W / 2f + 6f, 352f, 132f, 46f), "退出游戏", false)) QuitGame();
+            bool lastLevel = levelIndex >= levels.Length - 1;
+            if (Btn(new Rect(W / 2f - 138f, 352f, 132f, 46f), lastLevel ? "回到菜单" : "下一关", true))
+            {
+                if (lastLevel) GoMenu(); else NextLevel();
+            }
+            if (Btn(new Rect(W / 2f + 6f, 352f, 132f, 46f), "再玩一次", false)) ResetGame();
             GUI.Label(new Rect(0f, 408f, W, 22f), "也可以按 R 重新开始", smallStyle);
         }
 
@@ -1428,14 +1521,39 @@ public class Game : MonoBehaviour
         GUI.Label(new Rect(0f, 160f, W, 22f), "夜港的第一盏灯", tSub);
         ThinLine(W / 2f, 206f, 120f, new Color(0.93f, 0.78f, 0.5f, 0.26f));
 
-        if (Btn(new Rect(W / 2f - 150f, 232f, 300f, 52f), "开始游戏", true)) StartGame();
-        if (Btn(new Rect(W / 2f - 150f, 294f, 300f, 44f), "操作说明", false)) showHelp = !showHelp;
-        if (Btn(new Rect(W / 2f - 150f, 346f, 300f, 44f), fullscreen ? "窗口化" : "全屏", false)) ToggleFullscreen();
-        if (Btn(new Rect(W / 2f - 150f, 398f, 300f, 44f), "退出游戏", false)) QuitGame();
+        if (Btn(new Rect(W / 2f - 150f, 226f, 300f, 46f), "开始游戏", true)) StartGame(0);
+
+        // сетка уровней: первые PLAYABLE_LEVELS доступны, остальные — заглушки
+        const int cols = 5;
+        const float sw = 104f, sh = 44f, gap = 12f;
+        float totalW = cols * sw + (cols - 1) * gap;
+        float sx = W / 2f - totalW / 2f;
+        var lockStyle = new GUIStyle(labelStyle);
+        lockStyle.alignment = TextAnchor.MiddleCenter;
+        lockStyle.fontSize = 11;
+        lockStyle.normal.textColor = new Color(0.45f, 0.47f, 0.52f, 0.9f);
+        for (int i = 0; i < 10; i++)
+        {
+            int col = i % cols, row = i / cols;
+            Rect r = new Rect(sx + col * (sw + gap), 286f + row * (sh + 10f), sw, sh);
+            if (i < PLAYABLE_LEVELS)
+            {
+                if (Btn(r, (i + 1).ToString(), i == 0)) StartGame(i);
+            }
+            else
+            {
+                Fill(r, new Color(0.04f, 0.06f, 0.09f, 0.85f));
+                Out(r, new Color(0.2f, 0.23f, 0.28f, 0.5f));
+                GUI.Label(r, "开发中", lockStyle);
+            }
+        }
+
+        if (Btn(new Rect(W / 2f - 138f, 392f, 132f, 40f), "操作说明", false)) showHelp = !showHelp;
+        if (Btn(new Rect(W / 2f + 6f, 392f, 132f, 40f), fullscreen ? "窗口化" : "全屏", false)) ToggleFullscreen();
 
         var cr = new GUIStyle(smallStyle);
         cr.fontSize = 15;
-        GUI.Label(new Rect(0f, 452f, W, 24f), "按 Enter 或空格开始 · F11 切换全屏", cr);
+        GUI.Label(new Rect(0f, 448f, W, 24f), "按 Enter 或空格开始 · F11 切换全屏", cr);
 
         if (showHelp)
         {
@@ -1554,6 +1672,7 @@ public class Game : MonoBehaviour
     {
         paused = false;
         showHelp = false;
+        levelIndex = 0;
         ResetGame();
         uiPhase = 1;
     }
