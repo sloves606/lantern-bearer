@@ -8,7 +8,7 @@ public class Game : MonoBehaviour
     const float LAMP_CHARGE_TIME = 0.55f;
     const float ART = 0.68f;
     const float VIEW = 0.8f;   // масштаб геймплея: зум на 20% меньше
-    const int BG_VARIANT = 0;  // 0 = док-фото на весь уровень, 1 = силуэты города
+    const int BG_VARIANT = 0;  // 0 = панорама порта на весь уровень, 1 = силуэты города
     const float GOAL_X = 4180f;
 
     struct Plat { public float x, y, w; }
@@ -130,7 +130,7 @@ public class Game : MonoBehaviour
         runFrames = LoadFrames("run", 8);
         jumpFrames = LoadFrames("jump", 6);
         idleFrames = LoadFrames("idle", 4);
-        dockSprite = Resources.Load<Sprite>("dock");
+        dockSprite = Resources.Load<Sprite>("dock_v2");
         waterSprite = Resources.Load<Sprite>("water");
         lampSprite = Resources.Load<Sprite>("lamp");
         lampUnlitSprite = Resources.Load<Sprite>("lamp_unlit");
@@ -220,7 +220,7 @@ public class Game : MonoBehaviour
         {
             float t = (float)y / (hh - 1);
             float a = Mathf.Sin(t * Mathf.PI);
-            for (int x = 0; x < 2; x++) gtex.SetPixel(x, y, new Color(0.01f, 0.018f, 0.033f, a * 0.92f));
+            for (int x = 0; x < 2; x++) gtex.SetPixel(x, y, new Color(0.01f, 0.018f, 0.033f, a * 0.25f));
         }
         gtex.Apply();
         gtex.filterMode = FilterMode.Bilinear;
@@ -271,19 +271,24 @@ public class Game : MonoBehaviour
         var root = new GameObject("BG").transform;
         if (BG_VARIANT == 0)
         {
-            // вариант A: один фото-док растянут на весь уровень
+            // Панорама сохраняет пропорции; зеркальные тайлы закрывают мир без растяжения и резких швов.
             if (dockSprite != null)
             {
-                var go = new GameObject("bgDock");
-                go.transform.SetParent(root, false);
-                var sr = go.AddComponent<SpriteRenderer>();
-                sr.sprite = dockSprite;
-                sr.sortingOrder = -100;
-                sr.color = new Color(1.2f, 1.3f, 1.42f, 1f);
-                float sx = WORLD / dockSprite.texture.width;
-                float sy = (H / VIEW) / dockSprite.texture.height;
-                go.transform.localScale = new Vector3(sx, sy, 1f);
-                go.transform.position = new Vector3(WORLD / 2f, 120f, 2f);
+                float scale = (H / VIEW) / dockSprite.texture.height;
+                float tileW = dockSprite.texture.width * scale;
+                int count = Mathf.CeilToInt(WORLD / tileW);
+                for (int i = 0; i < count; i++)
+                {
+                    var go = new GameObject("bgHarbor" + i);
+                    go.transform.SetParent(root, false);
+                    var sr = go.AddComponent<SpriteRenderer>();
+                    sr.sprite = dockSprite;
+                    sr.flipX = i % 2 == 1;
+                    sr.sortingOrder = -100;
+                    sr.color = new Color(1.35f, 1.42f, 1.55f, 1f);
+                    go.transform.localScale = new Vector3(scale, scale, 1f);
+                    go.transform.position = new Vector3(tileW * (i + 0.5f), -30f, 2f);
+                }
             }
         }
         else
