@@ -5,6 +5,7 @@ public class Game : MonoBehaviour
 {
     const float W = 960f, H = 540f, WORLD = 4400f, WATER_Y = 470f;
     const float GRAV = 3060f, JUMP_V = 876f, SPEED = 264f;
+    const float FOOT_HALF_WIDTH = 24f, LANDING_SNAP = 8f;
     const float LAMP_CHARGE_TIME = 0.55f;
     const float ART = 0.68f;
     const float VIEW = 0.8f;   // масштаб геймплея: зум на 20% меньше
@@ -41,6 +42,7 @@ public class Game : MonoBehaviour
     int levelIndex;
 
     Sprite[] runFrames, jumpFrames, idleFrames;
+    Sprite[] shadowRunFrames, shadowJumpFrames, shadowIdleFrames;
     Sprite dockSprite, waterSprite, lampSprite, lampUnlitSprite, lighthouseSprite, lighthouseUnlitSprite, glowSprite;
     readonly List<SpriteRenderer> waterStrips = new List<SpriteRenderer>();
     SpriteRenderer lighthouseSR;
@@ -84,36 +86,39 @@ public class Game : MonoBehaviour
     bool shadowWasActive;
     int shadowFrame;
     float coyoteT, jumpBufferT;
-    bool jumpHeld;
     bool wasAirborne;
     SpriteRenderer lhGlow;
 
     Font uiFont;
-    Texture2D white;
+    Texture2D white, menuCampfire;
+    Texture2D[] menuFlameFrames;
     Sprite square;
     GUIStyle labelStyle, bigStyle, btnStyle, hotBtnStyle, smallStyle, hugeStyle, subStyle;
 
     int uiPhase;          // 0 = заставка, 1 = главное меню, 2 = игра
     float splashT;
-    bool showHelp;
+    bool showHelp, showLevelSelect;
 
     string shotPath;
-    float shotWarm, shotX = -1f;
+    float shotWarm, shotX = -1f, shotDelay = 1.2f;
     string shotShow;
     bool shotRaise, shotRight, shotAuto;
     bool shotDone;
     float shotClock;
+    float previousShotRealtime;
 
     void Awake()
     {
         Application.targetFrameRate = 60;
         QualitySettings.vSyncCount = 0;
+        previousShotRealtime = Time.realtimeSinceStartup;
 
         var args = System.Environment.GetCommandLineArgs();
         for (int i = 0; i < args.Length - 1; i++)
         {
             if (args[i] == "-shot") shotPath = args[i + 1];
             if (args[i] == "-warm") float.TryParse(args[i + 1], out shotWarm);
+            if (args[i] == "-delay") float.TryParse(args[i + 1], out shotDelay);
             if (args[i] == "-atx") float.TryParse(args[i + 1], out shotX);
             if (args[i] == "-show") shotShow = args[i + 1];
             if (args[i] == "-raise") shotRaise = true;
@@ -130,12 +135,19 @@ public class Game : MonoBehaviour
         runFrames = LoadFrames("run", 8);
         jumpFrames = LoadFrames("jump", 6);
         idleFrames = LoadFrames("idle", 4);
-        dockSprite = Resources.Load<Sprite>("dock_v2");
+        shadowRunFrames = LoadFrames("shadow_run", 8);
+        shadowJumpFrames = LoadFrames("shadow_jump", 6);
+        shadowIdleFrames = LoadFrames("shadow_idle", 4);
+        dockSprite = Resources.Load<Sprite>("dock_unified");
         waterSprite = Resources.Load<Sprite>("water");
         lampSprite = Resources.Load<Sprite>("lamp");
         lampUnlitSprite = Resources.Load<Sprite>("lamp_unlit");
         lighthouseSprite = Resources.Load<Sprite>("lighthouse");
         lighthouseUnlitSprite = Resources.Load<Sprite>("lighthouse_unlit");
+        menuCampfire = Resources.Load<Texture2D>("menu_campfire");
+        menuFlameFrames = new Texture2D[32];
+        for (int i = 0; i < menuFlameFrames.Length; i++)
+            menuFlameFrames[i] = Resources.Load<Texture2D>("menu_flame_" + i.ToString("00"));
         glowSprite = MakeGlowSprite();
 
         cam = Camera.main;
@@ -179,6 +191,7 @@ public class Game : MonoBehaviour
         if (shotShow == "splash") { uiPhase = 0; splashT = 1.2f; }
         else if (shotShow == "menu") uiPhase = 1;
         else if (shotShow == "help") { uiPhase = 1; showHelp = true; }
+        else if (shotShow == "levels") { uiPhase = 1; showLevelSelect = true; }
     }
 
     Sprite[] LoadFrames(string key, int n)
@@ -220,7 +233,7 @@ public class Game : MonoBehaviour
         {
             float t = (float)y / (hh - 1);
             float a = Mathf.Sin(t * Mathf.PI);
-            for (int x = 0; x < 2; x++) gtex.SetPixel(x, y, new Color(0.01f, 0.018f, 0.033f, a * 0.25f));
+            for (int x = 0; x < 2; x++) gtex.SetPixel(x, y, new Color(0.01f, 0.018f, 0.033f, a * 0.45f));
         }
         gtex.Apply();
         gtex.filterMode = FilterMode.Bilinear;
@@ -271,7 +284,7 @@ public class Game : MonoBehaviour
         var root = new GameObject("BG").transform;
         if (BG_VARIANT == 0)
         {
-            // Панорама сохраняет пропорции; зеркальные тайлы закрывают мир без растяжения и резких швов.
+            // Единый масштаб по обеим осям: размер окружения не зависит от длины уровня.
             if (dockSprite != null)
             {
                 float scale = (H / VIEW) / dockSprite.texture.height;
@@ -285,7 +298,7 @@ public class Game : MonoBehaviour
                     sr.sprite = dockSprite;
                     sr.flipX = i % 2 == 1;
                     sr.sortingOrder = -100;
-                    sr.color = new Color(1.35f, 1.42f, 1.55f, 1f);
+                    sr.color = new Color(1.15f, 1.22f, 1.30f, 1f);
                     go.transform.localScale = new Vector3(scale, scale, 1f);
                     go.transform.position = new Vector3(tileW * (i + 0.5f), -30f, 2f);
                 }
@@ -384,7 +397,7 @@ public class Game : MonoBehaviour
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = waterTile;
             sr.sortingOrder = 2;
-            sr.color = new Color(0.62f, 0.84f, 0.94f, 0.9f);
+            sr.color = new Color(0.16f, 0.25f, 0.32f, 0.72f);
             go.transform.position = new Vector3(tileW * (i + 0.5f), -80f, 1.1f);
             waterStrips.Add(sr);
         }
@@ -407,7 +420,7 @@ public class Game : MonoBehaviour
             for (int i = 0; i < posts; i++)
             {
                 float px = p.x + p.w * (i + 0.5f) / posts;
-                float ph = 70f + (i % 2) * 26f;
+                const float ph = 88f;
                 MakeBar(platsRoot, "post", px, p.y - ph / 2f, 13f, ph, new Color(0.075f, 0.06f, 0.055f, 0.95f), 3);
             }
         }
@@ -493,7 +506,8 @@ public class Game : MonoBehaviour
             sr.sprite = lighthouseUnlitSprite != null ? lighthouseUnlitSprite : lighthouseSprite;
             sr.sortingOrder = -20;
             lighthouseSR = sr;
-            lh.transform.position = new Vector3(4246f, H - 300f, 1.4f);
+            float lighthouseY = H - 300f - (levelIndex == 2 ? 24f : 0f);
+            lh.transform.position = new Vector3(4246f, lighthouseY, 1.4f);
 
             var beam = new GameObject("lhglow");
             beam.transform.SetParent(lh.transform, false);
@@ -709,15 +723,15 @@ public class Game : MonoBehaviour
         shadowA = new GameObject("shadowA");
         shadowA.SetActive(false);
         shadowASR = shadowA.AddComponent<SpriteRenderer>();
-        shadowASR.sprite = idleFrames[0];
-        shadowASR.color = new Color(0.16f, 0.22f, 0.36f, 0.72f);
+        shadowASR.sprite = shadowIdleFrames[0];
+        shadowASR.color = new Color(1f, 1f, 1f, 0.94f);
         shadowASR.sortingOrder = 5;
 
         shadowB = new GameObject("shadowB");
         shadowB.SetActive(false);
         shadowBSR = shadowB.AddComponent<SpriteRenderer>();
-        shadowBSR.sprite = idleFrames[0];
-        shadowBSR.color = new Color(0.11f, 0.16f, 0.29f, 0.58f);
+        shadowBSR.sprite = shadowIdleFrames[0];
+        shadowBSR.color = new Color(0.82f, 0.88f, 1f, 0.76f);
         shadowBSR.sortingOrder = 4;
     }
 
@@ -898,7 +912,6 @@ public class Game : MonoBehaviour
         shadowWasActive = false;
         shadowFrame = 0;
         coyoteT = jumpBufferT = 0f;
-        jumpHeld = false;
         wasAirborne = false;
         checkpoint = new Vector2(230f, H - 430f);
         trail.Clear();
@@ -996,7 +1009,6 @@ public class Game : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.P) || Input.GetKeyDown(KeyCode.Escape)) TogglePause();
             if (Input.GetKeyDown(KeyCode.R)) ResetGame();
             if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) jumpBufferT = 0.12f;
-            jumpHeld = Input.GetKey(KeyCode.Space) || Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow);
         }
 
         ApplyViewport();
@@ -1024,8 +1036,10 @@ public class Game : MonoBehaviour
 
         if (shotPath != null)
         {
-            shotClock += Time.unscaledDeltaTime;
-            float captureDelay = won ? 2.0f : 1.2f;
+            float currentRealtime = Time.realtimeSinceStartup;
+            shotClock += currentRealtime - previousShotRealtime;
+            previousShotRealtime = currentRealtime;
+            float captureDelay = Mathf.Max(won ? 2.0f : 1.2f, shotDelay);
             if (!shotDone && shotClock > captureDelay)
             {
                 Debug.Log("SHOT_STATE show=" + shotShow + " level=" + (levelIndex + 1) +
@@ -1059,6 +1073,7 @@ public class Game : MonoBehaviour
         if (idx < 0 || idx >= unlocked) return;
         LoadLevel(idx);
         showHelp = false;
+        showLevelSelect = false;
         uiPhase = 2;
     }
 
@@ -1098,7 +1113,6 @@ public class Game : MonoBehaviour
         {
             shotRight = true;
             shotRaise = false;
-            jumpHeld = true;
             for (int i = 0; i < lamps.Count; i++)
             {
                 var lamp = lamps[i];
@@ -1145,7 +1159,6 @@ public class Game : MonoBehaviour
             coyoteT = 0f;
             jumpBufferT = 0f;
         }
-        if (!jumpHeld && vel.y > 0f) vel.y *= 0.55f;
 
         bool wasAir = !onGround;
         float fallSpeed = 0f;
@@ -1159,8 +1172,8 @@ public class Game : MonoBehaviour
             for (int i = 0; i < plats.Count; i++)
             {
                 var p = plats[i];
-                if (pos.x + 16f < p.x || pos.x - 16f > p.x + p.w) continue;
-                if (prevY >= p.y - 1f && pos.y <= p.y)
+                if (pos.x + FOOT_HALF_WIDTH < p.x || pos.x - FOOT_HALF_WIDTH > p.x + p.w) continue;
+                if (prevY >= p.y - LANDING_SNAP && pos.y <= p.y)
                 {
                     fallSpeed = prevY - pos.y;
                     pos.y = p.y;
@@ -1182,7 +1195,7 @@ public class Game : MonoBehaviour
             for (int i = 0; i < plats.Count; i++)
             {
                 var p = plats[i];
-                if (pos.x + 16f >= p.x && pos.x - 16f <= p.x + p.w && Mathf.Abs(pos.y - p.y) < 2f)
+                if (pos.x + FOOT_HALF_WIDTH >= p.x && pos.x - FOOT_HALF_WIDTH <= p.x + p.w && Mathf.Abs(pos.y - p.y) < 2f)
                 {
                     stillOnPlat = true;
                     break;
@@ -1394,18 +1407,18 @@ public class Game : MonoBehaviour
             if (!frame.grounded)
             {
                 int jumpIndex = frame.vy > 360f ? 0 : frame.vy > 60f ? 1 : frame.vy > -90f ? 2 : frame.vy > -360f ? 3 : 4;
-                s = jumpFrames[Mathf.Clamp(jumpIndex, 0, jumpFrames.Length - 1)];
+                s = shadowJumpFrames[Mathf.Clamp(jumpIndex, 0, shadowJumpFrames.Length - 1)];
             }
             else
             {
                 float previousX = idx > 0 ? trail[idx - 1].pos.x : frame.pos.x;
                 bool moving = Mathf.Abs(frame.pos.x - previousX) > 0.01f;
-                s = moving ? runFrames[Mathf.Abs(Mathf.FloorToInt(frame.runPhase * 11f)) % runFrames.Length]
-                           : idleFrames[Mathf.FloorToInt(frame.idlePhase * 5f) % idleFrames.Length];
+                s = moving ? shadowRunFrames[Mathf.Abs(Mathf.FloorToInt(frame.runPhase * 11f)) % shadowRunFrames.Length]
+                           : shadowIdleFrames[Mathf.FloorToInt(frame.idlePhase * 5f) % shadowIdleFrames.Length];
             }
             sr.sprite = s;
             sr.flipX = false; // направление уже учтено знаком localScale, двойной разворот не нужен
-            sr.color = i == 0 ? new Color(0.16f, 0.22f, 0.36f, 0.72f) : new Color(0.11f, 0.16f, 0.29f, 0.58f);
+            sr.color = i == 0 ? new Color(1f, 1f, 1f, 0.94f) : new Color(0.82f, 0.88f, 1f, 0.76f);
         }
     }
 
@@ -1670,7 +1683,7 @@ public class Game : MonoBehaviour
             {
                 var hst = new GUIStyle(labelStyle);
                 hst.normal.textColor = new Color(0.83f, 0.77f, 0.66f, hintA);
-                GUI.Label(new Rect(24f, 80f, 780f, 24f), "A / D 移动    按住 SPACE 跳得更远    F / Shift 举灯    P 暂停    R 重新开始", hst);
+                GUI.Label(new Rect(24f, 80f, 780f, 24f), "A / D 移动    SPACE 跳跃    F / Shift 举灯    P 暂停    R 重新开始", hst);
             }
             if (hintTimer > 0f) GUI.Label(new Rect(24f, 104f, 500f, 24f), "灯座已点燃：+32 灯油 · 存档点", labelStyle);
             else if (nearLamp) GUI.Label(new Rect(24f, 104f, 600f, 24f), "靠近并按住 F 0.55 秒，点亮灯座", labelStyle);
@@ -1832,52 +1845,85 @@ public class Game : MonoBehaviour
         GUI.Label(new Rect(0f, 476f, W, 24f), "按 任 意 键 继 续", t3);
     }
 
+    void DrawMenuAmbience()
+    {
+        float time = Time.realtimeSinceStartup;
+        if (glowSprite != null)
+        {
+            var old = GUI.color;
+            float firePulse = 1f + Mathf.Sin(time * 9f) * 0.06f + Mathf.Sin(time * 17f) * 0.035f;
+            GUI.color = new Color(1f, 0.52f, 0.18f, 0.16f * firePulse);
+            GUI.DrawTexture(new Rect(568f - 110f * firePulse, 438f - 88f * firePulse,
+                220f * firePulse, 176f * firePulse), glowSprite.texture);
+            GUI.color = new Color(1f, 0.73f, 0.32f, 0.07f + Mathf.Sin(time * 1.7f) * 0.018f);
+            GUI.DrawTexture(new Rect(574f, 60f, 164f, 164f), glowSprite.texture);
+            GUI.color = old;
+        }
+
+        // Покадровое пламя: контуры языков меняются независимо от пульсации света.
+        if (menuFlameFrames != null && menuFlameFrames.Length > 0)
+        {
+            int frame = Mathf.FloorToInt(time * 15f) % menuFlameFrames.Length;
+            if (menuFlameFrames[frame] != null)
+            {
+                var old = GUI.color;
+                GUI.color = Color.white;
+                GUI.DrawTexture(new Rect(511.25f, 378.4f, 112.45f, 132.95f), menuFlameFrames[frame], ScaleMode.StretchToFill);
+                GUI.color = old;
+            }
+        }
+
+        // Медленный дождь поверх статичной иллюстрации.
+        for (int i = 0; i < 42; i++)
+        {
+            float x = Mathf.Repeat(i * 197.3f + time * 22f, W + 80f) - 40f;
+            float y = Mathf.Repeat(i * 83.7f + time * (170f + i % 5 * 13f), H + 40f) - 20f;
+            Fill(new Rect(x, y, 1f, 9f + i % 4 * 2f), new Color(0.56f, 0.68f, 0.78f, 0.075f));
+        }
+
+        // Искры поднимаются именно над костром и исчезают, не перелетая через интерфейс.
+        for (int i = 0; i < 15; i++)
+        {
+            float age = Mathf.Repeat(time * 0.28f + i * 0.173f, 1f);
+            float x = 558f + Mathf.Sin(i * 12.3f + age * 5f) * (10f + age * 34f);
+            float y = 456f - age * 152f;
+            float size = 2f + (i % 3);
+            Fill(new Rect(x, y, size, size), new Color(1f, 0.48f + age * 0.25f, 0.16f, (1f - age) * 0.72f));
+        }
+    }
+
     void DrawMenu()
     {
-        Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.014f, 0.024f, 0.042f, 0.55f));
-        Fill(new Rect(0f, 0f, W, 210f), new Color(0.006f, 0.012f, 0.022f, 0.45f));
+        if (menuCampfire != null)
+        {
+            GUI.DrawTexture(new Rect(0f, 0f, W, H), menuCampfire, ScaleMode.ScaleAndCrop);
+            DrawMenuAmbience();
+        }
+        else
+            Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.014f, 0.024f, 0.042f, 1f));
+        // Лёгкое затемнение только под панелью: иллюстрация с героем остаётся видимой.
+        Fill(new Rect(0f, 0f, 500f, H), new Color(0.006f, 0.012f, 0.022f, 0.28f));
 
         var t1 = new GUIStyle(hugeStyle);
         t1.fontSize = 62;
-        GUI.Label(new Rect(0f, 66f, W, 84f), "灯使", t1);
+        t1.alignment = TextAnchor.MiddleLeft;
+        GUI.Label(new Rect(76f, 48f, 390f, 84f), "灯使", t1);
         var tSub = new GUIStyle(labelStyle);
-        tSub.alignment = TextAnchor.MiddleCenter;
+        tSub.alignment = TextAnchor.MiddleLeft;
         tSub.fontSize = 18;
         tSub.normal.textColor = new Color(0.88f, 0.84f, 0.76f);
-        GUI.Label(new Rect(0f, 160f, W, 22f), "夜港的第一盏灯", tSub);
-        ThinLine(W / 2f, 206f, 120f, new Color(0.93f, 0.78f, 0.5f, 0.26f));
+        GUI.Label(new Rect(80f, 142f, 360f, 24f), "夜港的第一盏灯", tSub);
+        ThinLine(258f, 190f, 316f, new Color(0.93f, 0.78f, 0.5f, 0.34f));
 
-        if (Btn(new Rect(W / 2f - 150f, 226f, 300f, 46f), unlocked > 1 ? "继续游戏" : "开始游戏", true)) StartGame();
-
-        const float sw = 150f, sh = 46f, gap = 14f;
-        float totalW = PLAYABLE_LEVELS * sw + (PLAYABLE_LEVELS - 1) * gap;
-        float sx = W / 2f - totalW / 2f;
-        var lockStyle = new GUIStyle(labelStyle);
-        lockStyle.alignment = TextAnchor.MiddleCenter;
-        lockStyle.fontSize = 14;
-        lockStyle.normal.textColor = new Color(0.5f, 0.53f, 0.6f, 0.9f);
-        for (int i = 0; i < PLAYABLE_LEVELS; i++)
-        {
-            Rect r = new Rect(sx + i * (sw + gap), 294f, sw, sh);
-            if (i < unlocked)
-            {
-                if (Btn(r, (i + 1).ToString(), i == unlocked - 1)) StartGame(i);
-            }
-            else
-            {
-                Fill(r, new Color(0.04f, 0.06f, 0.09f, 0.85f));
-                Out(r, new Color(0.2f, 0.23f, 0.28f, 0.5f));
-                GUI.Label(r, "锁定", lockStyle);
-            }
-        }
-        CenteredLabel(350f, "第一盏灯  ·  倒影巷  ·  归航");
-
-        if (Btn(new Rect(W / 2f - 138f, 392f, 132f, 40f), "操作说明", false)) showHelp = !showHelp;
-        if (Btn(new Rect(W / 2f + 6f, 392f, 132f, 40f), fullscreen ? "窗口化" : "全屏", false)) ToggleFullscreen();
+        if (Btn(new Rect(96f, 204f, 300f, 48f), unlocked > 1 ? "继续游戏" : "开始游戏", true)) StartGame();
+        if (Btn(new Rect(96f, 268f, 300f, 44f), "选择关卡", false)) { showLevelSelect = true; showHelp = false; }
+        if (Btn(new Rect(96f, 332f, 144f, 40f), "操作说明", false)) { showHelp = !showHelp; showLevelSelect = false; }
+        if (Btn(new Rect(252f, 332f, 144f, 40f), fullscreen ? "窗口化" : "全屏", false)) ToggleFullscreen();
 
         var cr = new GUIStyle(smallStyle);
+        cr.alignment = TextAnchor.MiddleLeft;
         cr.fontSize = 15;
-        GUI.Label(new Rect(0f, 448f, W, 24f), "按 Enter 或空格开始 · F11 切换全屏", cr);
+        GUI.Label(new Rect(80f, 440f, 430f, 24f), "按 Enter 或空格开始 · F11 切换全屏", cr);
 
         if (showHelp)
         {
@@ -1886,12 +1932,40 @@ public class Game : MonoBehaviour
             GUI.Label(new Rect(0f, 126f, W, 34f), "操作", bigStyle);
             ThinLine(W / 2f, 172f, 120f, new Color(0.93f, 0.78f, 0.5f, 0.26f));
             HelpRow(188f, "A / D", "左右移动");
-            HelpRow(214f, "SPACE", "跳跃（按住跳得更远）");
+            HelpRow(214f, "SPACE", "跳跃（短按即为完整跳跃）");
             HelpRow(240f, "F / SHIFT", "举灯；靠近灯座时按住以点亮");
             HelpRow(266f, "P", "暂停");
             HelpRow(290f, "R", "重新开始");
             CenteredLabel(322f, "点亮全部灯座，最后在灯塔前按住 F 交付火种");
             if (Btn(new Rect(W / 2f - 80f, 366f, 160f, 42f), "关闭", true)) showHelp = false;
+        }
+
+        if (showLevelSelect)
+        {
+            Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.01f, 0.018f, 0.03f, 0.88f));
+            Panel(new Rect(280f, 94f, 400f, 362f));
+            GUI.Label(new Rect(0f, 116f, W, 38f), "选择关卡", bigStyle);
+            ThinLine(W / 2f, 164f, 120f, new Color(0.93f, 0.78f, 0.5f, 0.26f));
+            string[] names = { "第一盏灯", "倒影巷", "归航" };
+            var lockStyle = new GUIStyle(labelStyle);
+            lockStyle.alignment = TextAnchor.MiddleCenter;
+            lockStyle.fontSize = 16;
+            lockStyle.normal.textColor = new Color(0.5f, 0.53f, 0.6f, 0.9f);
+            for (int i = 0; i < PLAYABLE_LEVELS; i++)
+            {
+                Rect r = new Rect(340f, 182f + i * 56f, 280f, 44f);
+                if (i < unlocked)
+                {
+                    if (Btn(r, (i + 1) + "  ·  " + names[i], i == unlocked - 1)) StartGame(i);
+                }
+                else
+                {
+                    Fill(r, new Color(0.04f, 0.06f, 0.09f, 0.9f));
+                    Out(r, new Color(0.2f, 0.23f, 0.28f, 0.5f));
+                    GUI.Label(r, (i + 1) + "  ·  锁定", lockStyle);
+                }
+            }
+            if (Btn(new Rect(W / 2f - 80f, 382f, 160f, 42f), "返回", true)) showLevelSelect = false;
         }
     }
 
@@ -1999,6 +2073,7 @@ public class Game : MonoBehaviour
     {
         paused = false;
         showHelp = false;
+        showLevelSelect = false;
         levelIndex = 0;
         LoadLevelData(0);
         BuildPlatforms();

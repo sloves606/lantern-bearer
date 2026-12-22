@@ -39,7 +39,7 @@ Shader "Game/Night"
                     float2 d = float2((i.uv.x - _Lights[k].x) * _Aspect, i.uv.y - _Lights[k].y);
                     a *= smoothstep(0.32 * _Lights[k].z, _Lights[k].z, length(d));
                 }
-                return fixed4(0.010, 0.026, 0.052, a * 0.46);
+                return fixed4(0.010, 0.026, 0.052, a * 0.60);
             }
             ENDCG
         }
