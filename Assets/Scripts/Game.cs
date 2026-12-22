@@ -90,14 +90,16 @@ public class Game : MonoBehaviour
     SpriteRenderer lhGlow;
 
     Font uiFont;
-    Texture2D white, menuCampfire;
+    Texture2D white, menuCampfire, menuHero;
     Texture2D[] menuFlameFrames;
+    int coatChoice;
+    readonly string[] coatPrefixes = { "", "coat_blue_", "coat_red_", "coat_green_" };
     Sprite square;
     GUIStyle labelStyle, bigStyle, btnStyle, hotBtnStyle, smallStyle, hugeStyle, subStyle;
 
     int uiPhase;          // 0 = заставка, 1 = главное меню, 2 = игра
     float splashT;
-    bool showHelp, showLevelSelect;
+    bool showHelp, showLevelSelect, showCustomization;
 
     string shotPath;
     float shotWarm, shotX = -1f, shotDelay = 1.2f;
@@ -132,9 +134,10 @@ public class Game : MonoBehaviour
         white.Apply();
         square = Sprite.Create(white, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 1f);
 
-        runFrames = LoadFrames("run", 8);
-        jumpFrames = LoadFrames("jump", 6);
-        idleFrames = LoadFrames("idle", 4);
+        coatChoice = Mathf.Clamp(PlayerPrefs.GetInt("LB_Coat", 0), 0, 3);
+        runFrames = LoadFrames(coatPrefixes[coatChoice] + "run", 8);
+        jumpFrames = LoadFrames(coatPrefixes[coatChoice] + "jump", 6);
+        idleFrames = LoadFrames(coatPrefixes[coatChoice] + "idle", 4);
         shadowRunFrames = LoadFrames("shadow_run", 8);
         shadowJumpFrames = LoadFrames("shadow_jump", 6);
         shadowIdleFrames = LoadFrames("shadow_idle", 4);
@@ -145,6 +148,7 @@ public class Game : MonoBehaviour
         lighthouseSprite = Resources.Load<Sprite>("lighthouse");
         lighthouseUnlitSprite = Resources.Load<Sprite>("lighthouse_unlit");
         menuCampfire = Resources.Load<Texture2D>("menu_campfire");
+        menuHero = Resources.Load<Texture2D>("menu_hero");
         menuFlameFrames = new Texture2D[32];
         for (int i = 0; i < menuFlameFrames.Length; i++)
             menuFlameFrames[i] = Resources.Load<Texture2D>("menu_flame_" + i.ToString("00"));
@@ -192,6 +196,7 @@ public class Game : MonoBehaviour
         else if (shotShow == "menu") uiPhase = 1;
         else if (shotShow == "help") { uiPhase = 1; showHelp = true; }
         else if (shotShow == "levels") { uiPhase = 1; showLevelSelect = true; }
+        else if (shotShow == "custom") { uiPhase = 1; showCustomization = true; }
     }
 
     Sprite[] LoadFrames(string key, int n)
@@ -977,6 +982,15 @@ public class Game : MonoBehaviour
             UpdateNight();
         }
 
+        if (shotPath != null && shotShow == "shadowlamp")
+        {
+            pos = new Vector2(980f, 120f);
+            vel = Vector2.zero;
+            onGround = true;
+            Step(1f / 60f);
+            Animate(0f);
+            ApplyCamera();
+        }
         if (shotShow == "pause") paused = true;
         else if (shotShow == "win") { won = true; wonShown = true; t = 42f; deaths = 1; oil = 37f; }
         else if (shotShow == "dead") { deadOverlay = true; }
@@ -1074,6 +1088,7 @@ public class Game : MonoBehaviour
         LoadLevel(idx);
         showHelp = false;
         showLevelSelect = false;
+        showCustomization = false;
         uiPhase = 2;
     }
 
@@ -1365,7 +1380,8 @@ public class Game : MonoBehaviour
     void UpdateShadows(float dt)
     {
         float startX = levelIndex == 0 ? 1000f : levelIndex == 1 ? 700f : 480f;
-        bool shadowActive = pos.x > startX && !won;
+        // Однажды встреченные тени не исчезают при возвращении к первому фонарю.
+        bool shadowActive = (shadowWasActive || pos.x > startX) && !won;
         if (shadowActive && !shadowWasActive) shadowHintT = 5f;
         shadowWasActive = shadowActive;
         for (int i = 0; i < 2; i++)
@@ -1384,10 +1400,13 @@ public class Game : MonoBehaviour
             int idx = trail.Count - 1;
             while (idx > 0 && trail[idx].time > target) idx--;
             TrailFrame frame = trail[idx];
+            // Каждая тень проявляется на собственном участке пути, а не вся группа одновременно.
+            float visibility = Mathf.SmoothStep(0f, 1f, (frame.pos.x - (startX - 90f)) / 130f);
+            if (visibility < 0.01f) continue;
             shPos[i] = frame.pos;
             go.SetActive(true);
 
-            bool near = Mathf.Abs(pos.x - frame.pos.x) < 48f && Mathf.Abs(pos.y - frame.pos.y) < 62f;
+            bool near = visibility > 0.65f && Mathf.Abs(pos.x - frame.pos.x) < 48f && Mathf.Abs(pos.y - frame.pos.y) < 62f;
             if (near)
             {
                 oil -= 7f * dt;
@@ -1418,7 +1437,7 @@ public class Game : MonoBehaviour
             }
             sr.sprite = s;
             sr.flipX = false; // направление уже учтено знаком localScale, двойной разворот не нужен
-            sr.color = i == 0 ? new Color(1f, 1f, 1f, 0.94f) : new Color(0.82f, 0.88f, 1f, 0.76f);
+            sr.color = i == 0 ? new Color(1f, 1f, 1f, 0.94f * visibility) : new Color(0.82f, 0.88f, 1f, 0.76f * visibility);
         }
     }
 
@@ -1848,6 +1867,18 @@ public class Game : MonoBehaviour
     void DrawMenuAmbience()
     {
         float time = Time.realtimeSinceStartup;
+        if (menuHero != null)
+        {
+            // Дыхание и едва заметное покачивание вокруг неподвижных ботинок.
+            float breath = Mathf.Sin(time * 1.45f);
+            Rect heroRect = new Rect(603.19f, 301.70f + breath * 0.65f, 214.49f, 225f);
+            Vector2 pivot = new Vector2(heroRect.x + heroRect.width * 0.55f, heroRect.yMax - 3f);
+            Matrix4x4 oldMatrix = GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Sin(time * 0.82f) * 0.55f, pivot);
+            GUIUtility.ScaleAroundPivot(new Vector2(1f, 1f + breath * 0.0025f), pivot);
+            GUI.DrawTexture(heroRect, menuHero, ScaleMode.StretchToFill, true);
+            GUI.matrix = oldMatrix;
+        }
         if (glowSprite != null)
         {
             var old = GUI.color;
@@ -1916,14 +1947,15 @@ public class Game : MonoBehaviour
         ThinLine(258f, 190f, 316f, new Color(0.93f, 0.78f, 0.5f, 0.34f));
 
         if (Btn(new Rect(96f, 204f, 300f, 48f), unlocked > 1 ? "继续游戏" : "开始游戏", true)) StartGame();
-        if (Btn(new Rect(96f, 268f, 300f, 44f), "选择关卡", false)) { showLevelSelect = true; showHelp = false; }
-        if (Btn(new Rect(96f, 332f, 144f, 40f), "操作说明", false)) { showHelp = !showHelp; showLevelSelect = false; }
-        if (Btn(new Rect(252f, 332f, 144f, 40f), fullscreen ? "窗口化" : "全屏", false)) ToggleFullscreen();
+        if (Btn(new Rect(96f, 268f, 300f, 44f), "选择关卡", false)) { showLevelSelect = true; showHelp = false; showCustomization = false; }
+        if (Btn(new Rect(96f, 328f, 300f, 44f), "角色外观", false)) { showCustomization = true; showHelp = false; showLevelSelect = false; }
+        if (Btn(new Rect(96f, 388f, 144f, 40f), "操作说明", false)) { showHelp = !showHelp; showLevelSelect = false; showCustomization = false; }
+        if (Btn(new Rect(252f, 388f, 144f, 40f), fullscreen ? "窗口化" : "全屏", false)) ToggleFullscreen();
 
         var cr = new GUIStyle(smallStyle);
         cr.alignment = TextAnchor.MiddleLeft;
         cr.fontSize = 15;
-        GUI.Label(new Rect(80f, 440f, 430f, 24f), "按 Enter 或空格开始 · F11 切换全屏", cr);
+        GUI.Label(new Rect(80f, 454f, 430f, 24f), "按 Enter 或空格开始 · F11 切换全屏", cr);
 
         if (showHelp)
         {
@@ -1967,6 +1999,32 @@ public class Game : MonoBehaviour
             }
             if (Btn(new Rect(W / 2f - 80f, 382f, 160f, 42f), "返回", true)) showLevelSelect = false;
         }
+
+        if (showCustomization)
+        {
+            Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.01f, 0.018f, 0.03f, 0.88f));
+            Panel(new Rect(280f, 86f, 400f, 382f));
+            GUI.Label(new Rect(0f, 106f, W, 38f), "角色外观", bigStyle);
+            ThinLine(W / 2f, 154f, 120f, new Color(0.93f, 0.78f, 0.5f, 0.26f));
+            GUI.DrawTexture(new Rect(418f, 160f, 124f, 150f), idleFrames[0].texture, ScaleMode.ScaleToFit, true);
+            string[] coatNames = { "港口黄", "风暴蓝", "余烬红", "苔原绿" };
+            for (int i = 0; i < coatNames.Length; i++)
+            {
+                if (Btn(new Rect(340f + i * 72f, 322f, 64f, 58f), coatNames[i], coatChoice == i)) ChooseCoat(i);
+            }
+            if (Btn(new Rect(W / 2f - 80f, 404f, 160f, 42f), "保存并返回", true)) showCustomization = false;
+        }
+    }
+
+    void ChooseCoat(int choice)
+    {
+        coatChoice = Mathf.Clamp(choice, 0, coatPrefixes.Length - 1);
+        PlayerPrefs.SetInt("LB_Coat", coatChoice);
+        PlayerPrefs.Save();
+        runFrames = LoadFrames(coatPrefixes[coatChoice] + "run", 8);
+        jumpFrames = LoadFrames(coatPrefixes[coatChoice] + "jump", 6);
+        idleFrames = LoadFrames(coatPrefixes[coatChoice] + "idle", 4);
+        if (playerSR != null) playerSR.sprite = idleFrames[0];
     }
 
     void HelpRow(float y, string key, string text)
@@ -2074,6 +2132,7 @@ public class Game : MonoBehaviour
         paused = false;
         showHelp = false;
         showLevelSelect = false;
+        showCustomization = false;
         levelIndex = 0;
         LoadLevelData(0);
         BuildPlatforms();
