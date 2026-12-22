@@ -90,7 +90,7 @@ public class Game : MonoBehaviour
     SpriteRenderer lhGlow;
 
     Font uiFont;
-    Texture2D white, menuCampfire, menuHero;
+    Texture2D white, menuCampfire;
     Texture2D[] menuFlameFrames;
     int coatChoice;
     readonly string[] coatPrefixes = { "", "coat_blue_", "coat_red_", "coat_green_" };
@@ -148,7 +148,6 @@ public class Game : MonoBehaviour
         lighthouseSprite = Resources.Load<Sprite>("lighthouse");
         lighthouseUnlitSprite = Resources.Load<Sprite>("lighthouse_unlit");
         menuCampfire = Resources.Load<Texture2D>("menu_campfire");
-        menuHero = Resources.Load<Texture2D>("menu_hero");
         menuFlameFrames = new Texture2D[32];
         for (int i = 0; i < menuFlameFrames.Length; i++)
             menuFlameFrames[i] = Resources.Load<Texture2D>("menu_flame_" + i.ToString("00"));
@@ -1762,7 +1761,7 @@ public class Game : MonoBehaviour
         if (wonShown)
         {
             Fill(new Rect(-400f, -400f, W + 800f, H + 800f), new Color(0.014f, 0.028f, 0.052f, 0.84f));
-            Panel(new Rect(272f, 96f, 416f, 358f));
+            Panel(new Rect(272f, 86f, 416f, 390f));
             StageLabel(120f, "第 " + (levelIndex + 1) + " 关完成");
             GUI.Label(new Rect(0f, 140f, W, 44f), "火种已送达", bigStyle);
             CenteredLabel(188f, "灯塔亮了，黑暗退到海平面上");
@@ -1777,7 +1776,7 @@ public class Game : MonoBehaviour
                 if (lastLevel) ShowFinal(); else NextLevel();
             }
             if (Btn(new Rect(W / 2f + 6f, 352f, 132f, 46f), "再玩一次", false)) ResetGame();
-            GUI.Label(new Rect(0f, 408f, W, 22f), "也可以按 R 重新开始", smallStyle);
+            if (Btn(new Rect(W / 2f - 138f, 412f, 276f, 40f), "返回主菜单", false)) GoMenu();
         }
 
         if (finalShown)
@@ -1867,17 +1866,11 @@ public class Game : MonoBehaviour
     void DrawMenuAmbience()
     {
         float time = Time.realtimeSinceStartup;
-        if (menuHero != null)
+        if (idleFrames != null && idleFrames.Length > 0)
         {
-            // Дыхание и едва заметное покачивание вокруг неподвижных ботинок.
-            float breath = Mathf.Sin(time * 1.45f);
-            Rect heroRect = new Rect(603.19f, 301.70f + breath * 0.65f, 214.49f, 225f);
-            Vector2 pivot = new Vector2(heroRect.x + heroRect.width * 0.55f, heroRect.yMax - 3f);
-            Matrix4x4 oldMatrix = GUI.matrix;
-            GUIUtility.RotateAroundPivot(Mathf.Sin(time * 0.82f) * 0.55f, pivot);
-            GUIUtility.ScaleAroundPivot(new Vector2(1f, 1f + breath * 0.0025f), pivot);
-            GUI.DrawTexture(heroRect, menuHero, ScaleMode.StretchToFill, true);
-            GUI.matrix = oldMatrix;
+            // Тот же цикл покоя и тот же набор текстур, что у персонажа в игре.
+            int frame = Mathf.FloorToInt(time * 5f) % idleFrames.Length;
+            GUI.DrawTexture(new Rect(700f, 356f, 110f, 140f), idleFrames[frame].texture, ScaleMode.ScaleToFit, true);
         }
         if (glowSprite != null)
         {
