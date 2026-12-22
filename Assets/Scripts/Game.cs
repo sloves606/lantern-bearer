@@ -90,8 +90,8 @@ public class Game : MonoBehaviour
     SpriteRenderer lhGlow;
 
     Font uiFont;
-    Texture2D white, menuCampfire;
-    Texture2D[] menuFlameFrames;
+    Texture2D white, menuCampfire, menuDock;
+    Texture2D[] menuFlameFrames, menuSittingFrames;
     int coatChoice;
     readonly string[] coatPrefixes = { "", "coat_blue_", "coat_red_", "coat_green_" };
     Sprite square;
@@ -148,6 +148,10 @@ public class Game : MonoBehaviour
         lighthouseSprite = Resources.Load<Sprite>("lighthouse");
         lighthouseUnlitSprite = Resources.Load<Sprite>("lighthouse_unlit");
         menuCampfire = Resources.Load<Texture2D>("menu_campfire");
+        menuDock = Resources.Load<Texture2D>("menu_dock");
+        menuSittingFrames = new Texture2D[4];
+        for (int i = 0; i < menuSittingFrames.Length; i++)
+            menuSittingFrames[i] = Resources.Load<Texture2D>("menu_sitting_" + i);
         menuFlameFrames = new Texture2D[32];
         for (int i = 0; i < menuFlameFrames.Length; i++)
             menuFlameFrames[i] = Resources.Load<Texture2D>("menu_flame_" + i.ToString("00"));
@@ -1866,11 +1870,11 @@ public class Game : MonoBehaviour
     void DrawMenuAmbience()
     {
         float time = Time.realtimeSinceStartup;
-        if (idleFrames != null && idleFrames.Length > 0)
+        if (menuSittingFrames != null && menuSittingFrames.Length > 0)
         {
-            // Тот же цикл покоя и тот же набор текстур, что у персонажа в игре.
-            int frame = Mathf.FloorToInt(time * 5f) % idleFrames.Length;
-            GUI.DrawTexture(new Rect(700f, 356f, 110f, 140f), idleFrames[frame].texture, ScaleMode.ScaleToFit, true);
+            // Четыре кадра исходной сидящей позы: движутся голова/плечи, ноги закреплены.
+            int frame = Mathf.FloorToInt(time * 5f) % menuSittingFrames.Length;
+            GUI.DrawTexture(new Rect(590f, 267f, 230f, 230f), menuSittingFrames[frame], ScaleMode.StretchToFill, true);
         }
         if (glowSprite != null)
         {
@@ -1921,6 +1925,7 @@ public class Game : MonoBehaviour
         if (menuCampfire != null)
         {
             GUI.DrawTexture(new Rect(0f, 0f, W, H), menuCampfire, ScaleMode.ScaleAndCrop);
+            if (menuDock != null) GUI.DrawTexture(new Rect(0f, 0f, W, H), menuDock, ScaleMode.ScaleAndCrop, true);
             DrawMenuAmbience();
         }
         else
