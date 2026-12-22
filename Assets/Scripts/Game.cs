@@ -1870,6 +1870,7 @@ public class Game : MonoBehaviour
     void DrawMenuAmbience()
     {
         float time = Time.realtimeSinceStartup;
+        const float fireLift = 60f; // Основание костра на верхних досках, а не на торце причала.
         if (menuSittingFrames != null && menuSittingFrames.Length > 0)
         {
             // Четыре кадра исходной сидящей позы: движутся голова/плечи, ноги закреплены.
@@ -1881,7 +1882,7 @@ public class Game : MonoBehaviour
             var old = GUI.color;
             float firePulse = 1f + Mathf.Sin(time * 9f) * 0.06f + Mathf.Sin(time * 17f) * 0.035f;
             GUI.color = new Color(1f, 0.52f, 0.18f, 0.16f * firePulse);
-            GUI.DrawTexture(new Rect(568f - 110f * firePulse, 438f - 88f * firePulse,
+            GUI.DrawTexture(new Rect(568f - 110f * firePulse, 438f - fireLift - 88f * firePulse,
                 220f * firePulse, 176f * firePulse), glowSprite.texture);
             GUI.color = new Color(1f, 0.73f, 0.32f, 0.07f + Mathf.Sin(time * 1.7f) * 0.018f);
             GUI.DrawTexture(new Rect(574f, 60f, 164f, 164f), glowSprite.texture);
@@ -1896,7 +1897,7 @@ public class Game : MonoBehaviour
             {
                 var old = GUI.color;
                 GUI.color = Color.white;
-                GUI.DrawTexture(new Rect(511.25f, 378.4f, 112.45f, 132.95f), menuFlameFrames[frame], ScaleMode.StretchToFill);
+                GUI.DrawTexture(new Rect(511.25f, 378.4f - fireLift, 112.45f, 132.95f), menuFlameFrames[frame], ScaleMode.StretchToFill);
                 GUI.color = old;
             }
         }
@@ -1914,7 +1915,7 @@ public class Game : MonoBehaviour
         {
             float age = Mathf.Repeat(time * 0.28f + i * 0.173f, 1f);
             float x = 558f + Mathf.Sin(i * 12.3f + age * 5f) * (10f + age * 34f);
-            float y = 456f - age * 152f;
+            float y = 456f - fireLift - age * 152f;
             float size = 2f + (i % 3);
             Fill(new Rect(x, y, size, size), new Color(1f, 0.48f + age * 0.25f, 0.16f, (1f - age) * 0.72f));
         }
