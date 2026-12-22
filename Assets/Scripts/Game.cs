@@ -90,7 +90,7 @@ public class Game : MonoBehaviour
     SpriteRenderer lhGlow;
 
     Font uiFont;
-    Texture2D white, menuCampfire, menuDock;
+    Texture2D white, menuCampfire, menuDock, menuFireLogs;
     Texture2D[] menuFlameFrames, menuSittingFrames;
     int coatChoice;
     readonly string[] coatPrefixes = { "", "coat_blue_", "coat_red_", "coat_green_" };
@@ -149,6 +149,7 @@ public class Game : MonoBehaviour
         lighthouseUnlitSprite = Resources.Load<Sprite>("lighthouse_unlit");
         menuCampfire = Resources.Load<Texture2D>("menu_campfire");
         menuDock = Resources.Load<Texture2D>("menu_dock");
+        menuFireLogs = Resources.Load<Texture2D>("menu_fire_logs");
         menuSittingFrames = new Texture2D[4];
         for (int i = 0; i < menuSittingFrames.Length; i++)
             menuSittingFrames[i] = Resources.Load<Texture2D>("menu_sitting_" + i);
@@ -1888,6 +1889,10 @@ public class Game : MonoBehaviour
             GUI.DrawTexture(new Rect(574f, 60f, 164f, 164f), glowSprite.texture);
             GUI.color = old;
         }
+
+        // Исходные поленья отдельно от пламени: огонь горит на дровах, а не на досках причала.
+        if (menuFireLogs != null)
+            GUI.DrawTexture(new Rect(511.25f, 378.4f - fireLift, 112.45f, 132.95f), menuFireLogs, ScaleMode.StretchToFill, true);
 
         // Покадровое пламя: контуры языков меняются независимо от пульсации света.
         if (menuFlameFrames != null && menuFlameFrames.Length > 0)
